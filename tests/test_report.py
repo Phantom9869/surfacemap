@@ -1,0 +1,78 @@
+import json
+
+import pytest
+
+from surfacemap import report
+from surfacemap.probe import ProbeResult
+from surfacemap.resolve import HostRecord
+
+
+def sample():
+    recs = [
+        HostRecord(name="www.example.com", a=["93.184.215.14"], status="resolved", sources=["crtsh"]),
+        HostRecord(name="blog.example.com", cname=["old.herokuapp.com"], status="no-address",
+                   service="Heroku", takeover="dangling CNAME -> old.herokuapp.com (Heroku): NXDOMAIN"),
+        HostRecord(name="evil.example.com", a=["10.0.0.5"], status="resolved"),
+    ]
+    probes = {
+        "www.example.com": [
+            ProbeResult(url="https://www.example.com/", status=200, title="Example Domain",
+                        server="ECS", final_url="https://www.example.com/", tech=["nginx"]),
+            ProbeResult(url="http://www.example.com/", error="Timeout"),
+        ],
+        "evil.example.com": [
+            ProbeResult(url="https://evil.example.com/", status=200,
+                        title='<script>alert(1)</script>\x1b[31m', server="x\x07y",
+                        final_url="https://evil.example.com/login", tls_error="self-signed"),
+        ],
+    }
+    return report.build_report("example.com", recs, probes, wildcard={"1.2.3.4"},
+                               generated_at="2026-11-30T00:00:00+05:30", sources={"crtsh": 3})
+
+
+def test_summary_counts():
+    assert sample()["summary"] == {"subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1}
+
+
+def test_json_roundtrip():
+    data = json.loads(report.render_json(sample()))
+    assert data["root"] == "example.com" and data["tool"] == "surfacemap"
+    assert data["hosts"][0]["http"][0]["title"] == "Example Domain"
+    assert data["wildcard_ips"] == ["1.2.3.4"]
+
+
+def test_table_contents_and_control_chars_stripped():
+    out = report.render_table(sample())
+    assert "www.example.com" in out and "200 https" in out and "Example Domain" in out
+    assert "no-address !" in out and "-> old.herokuapp.com" in out
+    assert "takeover candidate" in out and "verify manually" in out
+    assert "wildcard DNS detected: 1.2.3.4" in out
+    assert "\x1b" not in out and "\x07" not in out
+
+
+def test_table_empty():
+    r = report.build_report("example.com", [], {})
+    assert "0 subdomains" in report.render_table(r)
+
+
+def test_html_escapes_untrusted_content():
+    out = report.render_html(sample())
+    assert "<script>alert(1)</script>" not in out
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in out
+    assert out.startswith("<!DOCTYPE html>") and "Content-Security-Policy" in out
+    assert 'class="takeover"' in out and "TLS: self-signed" in out
+    assert "http://www.example.com/ &mdash; Timeout" in out
+    assert "<link" not in out and "src=\"http" not in out  # self-contained
+
+
+def test_write_atomic(tmp_path):
+    p = tmp_path / "r.json"
+    report.write_atomic(str(p), "one")
+    report.write_atomic(str(p), "two")
+    assert p.read_text() == "two"
+    assert [x.name for x in tmp_path.iterdir()] == ["r.json"]
+
+
+def test_write_atomic_rejects_directory(tmp_path):
+    with pytest.raises(IsADirectoryError):
+        report.write_atomic(str(tmp_path), "x")
