@@ -1,5 +1,138 @@
 # surfacemap
 
-Passive subdomain and attack-surface mapper. Work in progress.
+[![CI](https://github.com/Phantom9869/surfacemap/actions/workflows/ci.yml/badge.svg)](https://github.com/Phantom9869/surfacemap/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.13-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-Only use this tool on domains you own or are explicitly authorized to test.
+A small, dependency-light **subdomain and attack-surface mapper** for authorized
+security testing and learning. Give it a root domain and it will:
+
+1. **Enumerate subdomains passively** from certificate transparency logs (crt.sh),
+   with an optional, rate-limited wordlist DNS brute force.
+2. **Resolve** every name (A / AAAA / CNAME chains), detect wildcard DNS and
+   **flag dangling CNAMEs** as possible subdomain-takeover candidates.
+3. **Probe live hosts** over HTTPS and HTTP: status code, page title, `Server`
+   header, redirect chain, TLS certificate problems and simple tech fingerprints.
+4. **Report** as a terminal table, JSON, and a single self-contained HTML file.
+
+> [!WARNING]
+> **Only use surfacemap on domains you own or are explicitly authorized to test.**
+> Certificate transparency lookups are passive, but DNS brute forcing and HTTP
+> probing send traffic to the target. Takeover flags are informational hints for
+> the domain owner to verify; surfacemap never tries to claim or exploit anything.
+
+## Install
+
+```bash
+git clone https://github.com/Phantom9869/surfacemap
+cd surfacemap
+pip install .
+# or, for development
+pip install -e ".[dev]"
+```
+
+Requires Python 3.10+. Runtime dependencies: `dnspython` and `requests`.
+
+## Usage
+
+```bash
+# Passive CT enumeration + DNS + HTTP probing, terminal table
+surfacemap example.com
+
+# Add the bundled wordlist brute force (about 100 common labels)
+surfacemap example.com --brute
+
+# Your own wordlist, first 500 words, gentler rate
+surfacemap example.com --brute -w words.txt --wordlist-limit 500 -c 5 -r 3
+
+# DNS only, skip a subtree, write JSON and HTML reports
+surfacemap example.com --no-probe -x staging.example.com -j report.json -o report.html
+
+# JSON to stdout for piping into jq
+surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
+```
+
+| Option | What it does |
+| --- | --- |
+| `-b`, `--brute` | also try `word.domain` for each word in the wordlist |
+| `-w FILE`, `--wordlist-limit N` | custom wordlist / only the first N words |
+| `--no-ct` | skip crt.sh (with `--brute` this is a pure DNS run) |
+| `-x NAME` | exclude NAME and everything under it (repeatable) |
+| `-c N` | worker threads for DNS and HTTP (default 10) |
+| `-r PER_SEC` | max new jobs per second, `0` for unlimited (default 10) |
+| `-t SEC`, `--dns-timeout SEC` | HTTP / DNS timeouts |
+| `--nameserver IP` | use a specific resolver (repeatable) |
+| `--no-probe` | skip HTTP/HTTPS probing |
+| `-j FILE`, `-o FILE` | write JSON (`-` = stdout) / HTML report |
+| `-q`, `--no-table` | no progress messages / no table |
+
+Exit codes: `0` success, `1` scan or output error, `2` bad arguments such as an
+invalid domain, `130` interrupted with Ctrl-C.
+
+## Sample output
+
+Illustrative output (addresses are documentation ranges):
+
+```text
+$ surfacemap example.com
+[surfacemap] querying crt.sh certificate transparency logs...
+[surfacemap] crt.sh: 7 names
+[surfacemap] resolving 7 names...
+[surfacemap] probing 6 hosts over HTTP/HTTPS...
+HOST                  DNS           ADDRESSES / CNAME         HTTP       TITLE           SERVER      TECH
+--------------------  ------------  ------------------------  ---------  --------------  ----------  ----------------
+example.com           resolved      192.0.2.10                200 https  Example Domain  nginx       nginx
+api.example.com       resolved      192.0.2.20                401 https                  nginx       Express, nginx
+blog.example.com      no-address !  -> oldblog.herokuapp.com
+dev.example.com       resolved      198.51.100.7              200 http   Dashboard       Apache      Apache, PHP
+www.example.com       resolved      192.0.2.10                200 https  Example Domain  nginx       nginx
+
+5 subdomains, 4 resolved, 4 live over HTTP, 1 takeover candidate(s)
+  ! blog.example.com: dangling CNAME -> oldblog.herokuapp.com (Heroku): NXDOMAIN (verify manually)
+```
+
+The HTML report has summary cards, a filter box, highlighted takeover candidates
+and every probe result. It is one file with inline CSS, a strict
+Content-Security-Policy and no external requests, so it can be shared or archived.
+
+## How it works
+
+- **Certificate transparency** (`ct.py`): queries `https://crt.sh/?q=%.domain&output=json`,
+  splits each certificate's SAN list, strips wildcards, lowercases, IDNA-encodes and
+  dedupes. Transient 429/5xx responses are retried with backoff.
+- **Scope** (`domain.py`): only the root and its subdomains are kept
+  (`badexample.com` and `example.com.evil.net` are dropped), and `--exclude`
+  removes whole subtrees.
+- **Brute force** (`brute.py`): the bundled list lives in
+  `src/surfacemap/data/subdomains.txt`. Before brute forcing, two random labels are
+  resolved; if they answer, the domain has wildcard DNS and matches that only
+  return the wildcard addresses are discarded.
+- **Resolution** (`resolve.py`): follows CNAME chains hop by hop (loop-safe), then
+  asks for A and AAAA. A CNAME whose final target has no address is reported as a
+  dangling CNAME, labelled with the service when the target matches a known
+  hosting provider (S3, Azure, Heroku, GitHub Pages, Netlify, ...).
+- **Probing** (`probe.py`): `https://` then `http://` for every resolving host,
+  following up to 5 redirects and reading at most 256 KB of body. If the TLS
+  certificate fails verification, the problem is recorded and the request is
+  retried without verification so the service still appears.
+- **Fingerprinting** (`fingerprint.py`): a small table of regexes over headers,
+  cookies and HTML (nginx, Apache, IIS, Cloudflare, CloudFront, WordPress,
+  Next.js, PHP, ...) plus the `<meta name="generator">` tag.
+- **Concurrency**: a thread pool sized by `-c` and a shared rate limiter (`-r`)
+  for DNS and HTTP; Ctrl-C cancels queued work and exits with 130.
+- **Reports** (`report.py`): untrusted text (titles, headers) is escaped in HTML
+  and stripped of control characters in the terminal. Files are written atomically.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest -q --cov=surfacemap
+```
+
+Every network call (crt.sh, DNS, HTTP) is mocked in the test suite, so the tests
+run offline. CI runs on Python 3.10, 3.11 and 3.13 and also builds the wheel.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
