@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "surfacemap"
+version = "0.1.0"
+description = "Passive subdomain and attack-surface mapper: certificate transparency, DNS, live HTTP probing and reports"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Phantom9869"}]
+requires-python = ">=3.10"
+dependencies = [
+    "dnspython>=2.6",
+    "requests>=2.31",
+]
+keywords = ["security", "recon", "subdomain", "attack-surface", "certificate-transparency", "dns"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Environment :: Console",
+    "Topic :: Security",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pytest-cov>=4"]
+
+[project.scripts]
+surfacemap = "surfacemap.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Phantom9869/surfacemap"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+surfacemap = ["data/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
