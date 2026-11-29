@@ -7,12 +7,12 @@ by the domain owner. Nothing here tries to claim or exploit anything.
 from __future__ import annotations
 
 import secrets
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import dns.exception
 import dns.resolver
 
+from .pool import map_threads
 from .ratelimit import RateLimiter
 
 MAX_CNAME_HOPS = 8
@@ -174,8 +174,4 @@ def resolve_many(names, client, *, workers: int = 20, rate: float = 0.0,
             on_result(rec)
         return rec
 
-    names = list(names)
-    if not names:
-        return []
-    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(names)))) as pool:
-        return list(pool.map(work, names))
+    return map_threads(work, names, workers)

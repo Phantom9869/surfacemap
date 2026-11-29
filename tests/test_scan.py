@@ -1,0 +1,102 @@
+from unittest import mock
+
+import pytest
+
+from fakes import FakeDns
+from surfacemap import ct, scan
+from surfacemap.probe import ProbeResult
+
+
+ZONE = {
+    ("example.com", "A"): ["93.184.215.14"],
+    ("www.example.com", "A"): ["93.184.215.14"],
+    ("blog.example.com", "CNAME"): ["gone.herokuapp.com"],
+    ("api.example.com", "A"): ["10.1.1.1"],
+    ("dev.example.com", "A"): ["10.1.1.2"],
+}
+
+
+class FakeSession:
+    def __init__(self):
+        self.max_redirects = 5
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get(self, url, **kw):
+        resp = mock.Mock(status_code=200, url=url, history=[], encoding="utf-8")
+        resp.headers = {"Server": "nginx"}
+        resp.iter_content.return_value = [b"<title>Hi</title>"]
+        return resp
+
+
+def fake_ct(names):
+    def fetch(root, timeout, excludes):
+        from surfacemap.domain import filter_scope
+        return filter_scope(names, root, excludes)
+    return fetch
+
+
+def test_full_pipeline_with_ct():
+    opts = scan.ScanOptions(root="example.com", rate=0)
+    out = scan.run(opts, dns_client=FakeDns(ZONE), session_factory=FakeSession,
+                   fetch_ct=fake_ct(["www.example.com", "blog.example.com", "ghost.example.com"]))
+    names = [h["name"] for h in out["hosts"]]
+    assert names == ["example.com", "blog.example.com", "ghost.example.com", "www.example.com"]
+    byname = {h["name"]: h for h in out["hosts"]}
+    assert byname["example.com"]["sources"] == ["input"]
+    assert byname["blog.example.com"]["takeover"]
+    assert byname["ghost.example.com"]["status"] == "nxdomain"
+    assert byname["www.example.com"]["http"][0]["title"] == "Hi"
+    assert out["summary"]["live_http"] == 2 and out["sources"] == {"crtsh": 3}
+
+
+def test_brute_force_keeps_only_resolving_names(tmp_path):
+    wl = tmp_path / "w.txt"
+    wl.write_text("api\nnothere\nwww\n")
+    opts = scan.ScanOptions(root="example.com", use_ct=False, brute=True, wordlist=str(wl),
+                            probe=False, rate=0)
+    out = scan.run(opts, dns_client=FakeDns(ZONE))
+    byname = {h["name"]: h for h in out["hosts"]}
+    assert set(byname) == {"example.com", "api.example.com", "www.example.com"}
+    assert byname["api.example.com"]["sources"] == ["bruteforce"]
+    assert out["sources"] == {"bruteforce": 2}
+    assert all(h["http"] == [] for h in out["hosts"])
+
+
+def test_brute_force_filters_wildcard():
+    class Wild(FakeDns):
+        def query(self, name, rdtype):
+            if name.startswith("sm-") or name == "anything.example.com":
+                return ["6.6.6.6"] if rdtype == "A" else []
+            return super().query(name, rdtype)
+
+    zone = dict(ZONE)
+    zone[("anything.example.com", "A")] = ["6.6.6.6"]
+    opts = scan.ScanOptions(root="example.com", use_ct=False, brute=True, probe=False, rate=0)
+    with mock.patch("surfacemap.brute.load_wordlist", return_value=["anything", "api"]):
+        out = scan.run(opts, dns_client=Wild(zone))
+    names = {h["name"] for h in out["hosts"]}
+    assert "anything.example.com" not in names and "api.example.com" in names
+    assert out["wildcard_ips"] == ["6.6.6.6"]
+
+
+def test_ct_failure_is_warning_when_root_resolves():
+    def boom(*a, **k):
+        raise ct.CTError("crt.sh HTTP 503")
+    logs = []
+    out = scan.run(scan.ScanOptions(root="example.com", probe=False), dns_client=FakeDns(ZONE),
+                   fetch_ct=boom, log=logs.append)
+    assert [h["name"] for h in out["hosts"]] == ["example.com"]
+    assert any("503" in m for m in logs)
+
+
+def test_excluded_root_with_failed_ct_raises():
+    def boom(*a, **k):
+        raise ct.CTError("crt.sh HTTP 503")
+    opts = scan.ScanOptions(root="example.com", excludes=["example.com"], probe=False)
+    with pytest.raises(scan.ScanError, match="503"):
+        scan.run(opts, dns_client=FakeDns(ZONE), fetch_ct=boom)

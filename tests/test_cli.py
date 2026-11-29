@@ -1,0 +1,93 @@
+import json
+
+import pytest
+
+from surfacemap import cli, scan
+from surfacemap.report import build_report
+from surfacemap.resolve import HostRecord
+
+
+def fake_run(opts, log):
+    fake_run.opts = opts
+    log("working")
+    rec = HostRecord(name=opts.root, a=["93.184.215.14"], status="resolved", sources=["input"])
+    return build_report(opts.root, [rec], {})
+
+
+def test_help_mentions_authorization(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--help"])
+    assert e.value.code == 0
+    assert "authorized" in capsys.readouterr().out
+
+
+def test_version(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    assert "surfacemap 0.1.0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["not a domain", "localhost", "1.2.3.4", "bad-.com", "a..b.com"])
+def test_invalid_domain_clear_error(bad, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main([bad], run=fake_run)
+    assert e.value.code == 2
+    assert "invalid domain" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [["-c", "0"], ["-r", "-1"], ["-t", "0"], ["-c", "x"], ["-r", "nan"]])
+def test_bad_numbers_rejected(args):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["example.com", *args], run=fake_run)
+    assert e.value.code == 2
+
+
+def test_options_passed_through(capsys):
+    rc = cli.main(["HTTPS://Example.COM/", "-b", "--wordlist-limit", "20", "-x", "dev.example.com",
+                   "-c", "4", "-r", "2.5", "-t", "3", "--no-probe", "--nameserver", "1.1.1.1"],
+                  run=fake_run)
+    assert rc == 0
+    o = fake_run.opts
+    assert (o.root, o.brute, o.wordlist_limit, o.excludes, o.workers, o.rate, o.timeout, o.probe,
+            o.nameservers) == ("example.com", True, 20, ["dev.example.com"], 4, 2.5, 3.0, False, ["1.1.1.1"])
+    captured = capsys.readouterr()
+    assert "example.com" in captured.out and "[surfacemap] working" in captured.err
+
+
+def test_quiet_and_json_stdout(capsys):
+    assert cli.main(["example.com", "-q", "-j", "-"], run=fake_run) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["root"] == "example.com"
+    assert captured.err == ""
+
+
+def test_writes_json_and_html(tmp_path, capsys):
+    j, h = tmp_path / "r.json", tmp_path / "r.html"
+    assert cli.main(["example.com", "-q", "--no-table", "-j", str(j), "-o", str(h)], run=fake_run) == 0
+    assert json.loads(j.read_text())["summary"]["subdomains"] == 1
+    assert "<!DOCTYPE html>" in h.read_text()
+    assert capsys.readouterr().out == ""
+
+
+def test_output_to_directory_is_error(tmp_path, capsys):
+    assert cli.main(["example.com", "-q", "-o", str(tmp_path)], run=fake_run) == 1
+    assert "is a directory" in capsys.readouterr().err
+
+
+def test_ctrl_c_exits_130(capsys):
+    def interrupted(opts, log):
+        raise KeyboardInterrupt
+    assert cli.main(["example.com"], run=interrupted) == 130
+    assert "interrupted" in capsys.readouterr().err
+
+
+def test_scan_error_exits_1(capsys):
+    def failing(opts, log):
+        raise scan.ScanError("crt.sh HTTP 503")
+    assert cli.main(["example.com", "-q"], run=failing) == 1
+    assert "crt.sh HTTP 503" in capsys.readouterr().err
+
+
+def test_no_ct_without_brute_note(capsys):
+    cli.main(["example.com", "--no-ct", "-q"], run=fake_run)
+    assert "only checks the root domain" in capsys.readouterr().err

@@ -5,7 +5,6 @@ from __future__ import annotations
 import html
 import re
 import warnings
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import requests
@@ -13,6 +12,7 @@ import urllib3
 
 from .ct import USER_AGENT
 from .fingerprint import fingerprint
+from .pool import map_threads
 from .ratelimit import RateLimiter
 
 MAX_BODY = 256 * 1024
@@ -124,5 +124,4 @@ def probe_many(hosts, *, workers: int = 10, rate: float = 0.0, timeout: float = 
             on_result(host, res)
         return host, res
 
-    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(hosts)))) as pool:
-        return dict(pool.map(work, hosts))
+    return dict(map_threads(work, hosts, workers))
