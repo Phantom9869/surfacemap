@@ -166,6 +166,8 @@ pytest -q --cov=surfacemap
 Every network call (crt.sh, HackerTarget, OTX, DNS, HTTP) is mocked in the test suite, so the tests
 run offline. CI runs on Python 3.10, 3.11 and 3.13 and also builds the wheel.
 
+A log of authorized live runs (what was scanned, when, and which results were unreliable because of intercepted DNS) is in [`docs/testing-notes.md`](docs/testing-notes.md).
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
