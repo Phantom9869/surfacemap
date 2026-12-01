@@ -110,3 +110,18 @@ def test_passive_source_flags(capsys):
 def test_paths_flag_enables_checks():
     assert cli.main(["example.com", "--paths", "-q", "--no-table"], run=fake_run) == 0
     assert fake_run.opts.check_paths is True
+
+
+def test_writes_csv(tmp_path, capsys):
+    c = tmp_path / "r.csv"
+    assert cli.main(["example.com", "-q", "--no-table", "--csv", str(c)], run=fake_run) == 0
+    text = c.read_text()
+    assert text.startswith("root,host,") and "example.com" in text
+    assert capsys.readouterr().out == ""
+
+
+def test_csv_stdout(capsys):
+    assert cli.main(["example.com", "-q", "--csv", "-"], run=fake_run) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("root,host,")
+    assert "example.com" in out

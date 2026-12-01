@@ -99,3 +99,42 @@ def test_write_atomic(tmp_path):
 def test_write_atomic_rejects_directory(tmp_path):
     with pytest.raises(IsADirectoryError):
         report.write_atomic(str(tmp_path), "x")
+
+
+def test_csv_has_header_and_one_row_per_host():
+    import csv
+    from io import StringIO
+    text = report.render_csv(sample())
+    rows = list(csv.DictReader(StringIO(text)))
+    assert [r["host"] for r in rows] == ["www.example.com", "blog.example.com", "evil.example.com"]
+    www = rows[0]
+    assert www["root"] == "example.com"
+    assert www["dns_status"] == "resolved"
+    assert www["http_status"] == "200"
+    assert www["title"] == "Example Domain"
+    assert www["tls_subject"] == "example.com"
+    assert www["tls_expired"] == "false"
+    assert www["exposed_paths"] == "/.git/HEAD"
+    assert www["header_issues"] == "missing HSTS; missing CSP"
+    blog = rows[1]
+    assert "herokuapp.com" in blog["cname"]
+    assert blog["http_status"] == ""
+    evil = rows[2]
+    assert evil["tls_expired"] == "true"
+    # Control characters and commas in untrusted text must be legal CSV, not break rows.
+    assert len(rows) == 3
+
+
+def test_csv_escapes_commas_and_quotes():
+    recs = [__import__("surfacemap.resolve", fromlist=["HostRecord"]).HostRecord(
+        name="a.example.com", a=["10.0.0.1"], status="resolved")]
+    from surfacemap.probe import ProbeResult
+    probes = {"a.example.com": [ProbeResult(
+        url="https://a.example.com/", status=200, title='Hello, "world"',
+        server="nginx", tech=["nginx"])]}
+    text = report.render_csv(report.build_report("example.com", recs, probes))
+    assert 'Hello, ""world""' in text or '"Hello, ""world"""' in text
+    import csv
+    from io import StringIO
+    row = next(csv.DictReader(StringIO(text)))
+    assert row["title"] == 'Hello, "world"'

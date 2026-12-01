@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 import os
 import re
@@ -135,6 +137,46 @@ def render_table(report: dict) -> str:
 
 def render_json(report: dict) -> str:
     return json.dumps(report, indent=2, sort_keys=False) + "\n"
+
+
+CSV_COLUMNS = [
+    "root", "host", "dns_status", "addresses", "cname", "takeover", "sources",
+    "http_status", "url", "title", "server", "tech", "header_issues",
+    "tls_subject", "tls_not_after", "tls_expired", "exposed_paths",
+]
+
+
+def render_csv(report: dict) -> str:
+    """One row per host, with the best live HTTP probe when present."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS, extrasaction="ignore",
+                            lineterminator="\n")
+    writer.writeheader()
+    root = report.get("root") or ""
+    for h in report.get("hosts") or []:
+        p = best_probe(h)
+        info = (p or {}).get("tls") or {}
+        exposed = [f["path"] for f in (h.get("paths") or []) if f.get("interesting")]
+        writer.writerow({
+            "root": root,
+            "host": h.get("name") or "",
+            "dns_status": h.get("status") or "",
+            "addresses": " ".join((h.get("a") or []) + (h.get("aaaa") or [])),
+            "cname": " ".join(h.get("cname") or []),
+            "takeover": h.get("takeover") or "",
+            "sources": " ".join(h.get("sources") or []),
+            "http_status": "" if not p else p.get("status") or "",
+            "url": "" if not p else p.get("url") or "",
+            "title": "" if not p else p.get("title") or "",
+            "server": "" if not p else p.get("server") or "",
+            "tech": ", ".join((p or {}).get("tech") or []),
+            "header_issues": "; ".join((p or {}).get("header_issues") or []),
+            "tls_subject": info.get("subject") or "",
+            "tls_not_after": info.get("not_after") or "",
+            "tls_expired": "" if not info else str(bool(info.get("expired"))).lower(),
+            "exposed_paths": " ".join(exposed),
+        })
+    return buf.getvalue()
 
 
 _CSS = """

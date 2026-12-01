@@ -17,7 +17,7 @@ security testing and learning. Give it a root domain and it will:
    fingerprints and a security-header audit (HSTS, CSP, X-Frame-Options, and friends).
 4. **Optionally check common paths** (`--paths`, off by default): a single GET
    each for `/.git/HEAD`, `/.env`, `/robots.txt` and `security.txt`.
-5. **Report** as a terminal table, JSON, and a single self-contained HTML file.
+5. **Report** as a terminal table, JSON, CSV, and a single self-contained HTML file.
 
 > [!WARNING]
 > **Only use surfacemap on domains you own or are explicitly authorized to test.**
@@ -50,7 +50,7 @@ surfacemap example.com --brute
 surfacemap example.com --brute -w words.txt --wordlist-limit 500 -c 5 -r 3
 
 # DNS only, skip a subtree, write JSON and HTML reports
-surfacemap example.com --no-probe -x staging.example.com -j report.json -o report.html
+surfacemap example.com --no-probe -x staging.example.com -j report.json -o report.html --csv report.csv
 
 # Also check common paths (off by default; one GET each, no redirects)
 surfacemap example.com --paths
@@ -72,7 +72,7 @@ surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
 | `--nameserver IP` | use a specific resolver (repeatable) |
 | `--no-probe` | skip HTTP/HTTPS probing |
 | `--paths` | also GET `/.git/HEAD`, `/.env`, `/robots.txt` and `security.txt` (off by default) |
-| `-j FILE`, `-o FILE` | write JSON (`-` = stdout) / HTML report |
+| `-j FILE`, `-o FILE`, `--csv FILE` | write JSON (`-` = stdout) / HTML / CSV report |
 | `-q`, `--no-table` | no progress messages / no table |
 
 Exit codes: `0` success, `1` scan or output error, `2` bad arguments such as an

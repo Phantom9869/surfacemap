@@ -76,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     out = p.add_argument_group("output")
     out.add_argument("-j", "--json", metavar="FILE", help="write a JSON report ('-' for stdout)")
     out.add_argument("-o", "--html", metavar="FILE", help="write a self-contained HTML report")
+    out.add_argument("--csv", metavar="FILE", help="write a CSV report ('-' for stdout)")
     out.add_argument("-q", "--quiet", action="store_true", help="no progress messages")
     out.add_argument("--no-table", action="store_true", help="do not print the terminal table")
     return p
@@ -107,7 +108,8 @@ def main(argv=None, *, run=scan.run) -> int:
     try:
         result = run(opts, log=log)
         json_stdout = args.json == "-"
-        if not args.no_table and not json_stdout:
+        csv_stdout = args.csv == "-"
+        if not args.no_table and not json_stdout and not csv_stdout:
             print(report.render_table(result))
         if args.json:
             if json_stdout:
@@ -115,6 +117,12 @@ def main(argv=None, *, run=scan.run) -> int:
             else:
                 report.write_atomic(args.json, report.render_json(result))
                 log(f"JSON report written to {args.json}")
+        if args.csv:
+            if csv_stdout:
+                sys.stdout.write(report.render_csv(result))
+            else:
+                report.write_atomic(args.csv, report.render_csv(result))
+                log(f"CSV report written to {args.csv}")
         if args.html:
             report.write_atomic(args.html, report.render_html(result))
             log(f"HTML report written to {args.html}")
