@@ -104,9 +104,15 @@ def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5, f
                 result.error = "SSLError"
                 _attach_tls(result, url, timeout, fetch_tls)
                 return result
+            result.tls_error = _short(exc)
+            if not _is_verify_failure(result.tls_error):
+                # Connection-level TLS failures (EOF, reset, protocol) are not
+                # certificate problems; retrying without verification does not help.
+                result.error = "SSLError"
+                _attach_tls(result, url, timeout, fetch_tls)
+                return result
             # Record the certificate problem, then retry without verification
             # so the host still shows up as live in the report.
-            result.tls_error = _short(exc)
             verify = False
         except requests.exceptions.TooManyRedirects:
             result.error = "TooManyRedirects"
@@ -120,12 +126,22 @@ def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5, f
     return result
 
 
+_VERIFY_MARKERS = ("CERTIFICATE_VERIFY_FAILED", "hostname mismatch", "self-signed", "expired")
+
+
+def _is_verify_failure(label: str) -> bool:
+    """True if ``label`` (from ``_short``) is a certificate verification problem."""
+    return any(marker.lower() in label.lower() for marker in _VERIFY_MARKERS) or label == "TLS verification failed"
+
+
 def _short(exc: Exception) -> str:
     text = str(exc)
-    for marker in ("CERTIFICATE_VERIFY_FAILED", "hostname mismatch", "self-signed", "expired"):
+    for marker in _VERIFY_MARKERS:
         if marker.lower() in text.lower():
             return marker
-    return "TLS verification failed"
+    if "EOF" in text or "UNEXPECTED_EOF" in text:
+        return "connection closed"
+    return "TLS error"
 
 
 def probe_host(host: str, session, timeout: float = 8.0, schemes=("https", "http"), fetch_tls=None) -> list[ProbeResult]:

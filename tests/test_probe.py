@@ -83,7 +83,18 @@ def test_probe_tls_error_falls_back_unverified():
 def test_probe_tls_error_twice():
     s = session_with(requests.exceptions.SSLError("x"), requests.exceptions.SSLError("x"))
     r = probe.probe_url("https://a.example.com/", s)
-    assert not r.alive and r.error == "SSLError" and r.tls_error == "TLS verification failed"
+    assert not r.alive and r.error == "SSLError" and r.tls_error == "TLS error"
+    # Unknown SSL errors are not retried without verification.
+    assert s.get.call_count == 1
+
+
+def test_probe_tls_eof_is_not_called_a_verify_failure():
+    exc = requests.exceptions.SSLError("SSLEOFError: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred")
+    s = session_with(exc, FakeResp(200))
+    r = probe.probe_url("https://a.example.com/", s)
+    assert not r.alive and r.error == "SSLError"
+    assert r.tls_error == "connection closed"
+    assert s.get.call_count == 1
 
 
 def test_probe_errors():

@@ -18,7 +18,9 @@ def _short_tls_error(exc: Exception) -> str:
     for marker in ("CERTIFICATE_VERIFY_FAILED", "hostname mismatch", "self-signed", "expired"):
         if marker.lower() in text.lower():
             return marker
-    return "TLS verification failed"
+    if "EOF" in text or "UNEXPECTED_EOF" in text:
+        return "connection closed"
+    return "TLS error"
 
 
 def _read_len(buf: bytes, i: int) -> tuple[int, int]:
