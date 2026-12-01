@@ -35,12 +35,18 @@ def build_report(root: str, records, probes: dict, *, wildcard=(), generated_at:
     }
 
 
+def best_probe(host: dict) -> dict | None:
+    live = [p for p in host["http"] if p["status"] is not None]
+    return live[0] if live else None
+
+
 def summarize(hosts: list[dict]) -> dict:
     return {
         "subdomains": len(hosts),
         "resolved": sum(1 for h in hosts if h["status"] == "resolved"),
         "live_http": sum(1 for h in hosts if any(p["status"] is not None for p in h["http"])),
         "takeover_candidates": sum(1 for h in hosts if h.get("takeover")),
+        "header_issues": sum(1 for h in hosts if (p := best_probe(h)) and p.get("header_issues")),
     }
 
 
@@ -51,26 +57,24 @@ def _clean(value, width: int | None = None) -> str:
     return text
 
 
-def best_probe(host: dict) -> dict | None:
-    live = [p for p in host["http"] if p["status"] is not None]
-    return live[0] if live else None
-
-
 def render_table(report: dict) -> str:
-    headers = ["HOST", "DNS", "ADDRESSES / CNAME", "HTTP", "TITLE", "SERVER", "TECH"]
+    headers = ["HOST", "DNS", "ADDRESSES / CNAME", "HTTP", "TITLE", "SERVER", "TECH", "SEC"]
     rows = []
     for h in report["hosts"]:
         p = best_probe(h)
         addr = ", ".join(h["a"] + h["aaaa"]) or (("-> " + h["cname"][-1]) if h["cname"] else "")
         http = ""
+        sec = ""
         if p:
             scheme = p["url"].split(":", 1)[0]
             http = f"{p['status']} {scheme}"
+            issues = p.get("header_issues") or []
+            sec = f"{len(issues)} issue(s)" if issues else "ok"
         status = h["status"] + (" !" if h.get("takeover") else "")
         rows.append([
             _clean(h["name"], 45), _clean(status), _clean(addr, 40), _clean(http),
             _clean(p["title"] if p else "", 30), _clean(p["server"] if p else "", 20),
-            _clean(", ".join(p["tech"]) if p else "", 30),
+            _clean(", ".join(p["tech"]) if p else "", 30), _clean(sec, 16),
         ])
     widths = [max(len(headers[i]), *(len(r[i]) for r in rows)) if rows else len(headers[i])
               for i in range(len(headers))]
@@ -85,6 +89,11 @@ def render_table(report: dict) -> str:
     for h in report["hosts"]:
         if h.get("takeover"):
             lines.append(f"  ! {_clean(h['name'])}: {_clean(h['takeover'])} (verify manually)")
+    for h in report["hosts"]:
+        p = best_probe(h)
+        issues = (p or {}).get("header_issues") or []
+        if issues:
+            lines.append(f"  sec {_clean(h['name'])}: {_clean(', '.join(issues))}")
     if report.get("wildcard_ips"):
         lines.append("  wildcard DNS detected: " + ", ".join(report["wildcard_ips"]))
     return "\n".join(lines)
@@ -132,6 +141,8 @@ def render_html(report: dict) -> str:
                 bits.append(f'&rarr; {e(p["final_url"])}')
             if p["tls_error"]:
                 bits.append(f'<span class="warn">TLS: {e(p["tls_error"])}</span>')
+            if p.get("header_issues"):
+                bits.append(f'<span class="warn">{e(", ".join(p["header_issues"]))}</span>')
             probes.append("<div>" + " ".join(bits) + "</div>")
         best = best_probe(h)
         tech = "".join(f'<span class="tag">{e(t)}</span>' for t in (best["tech"] if best else []))
@@ -152,7 +163,8 @@ def render_html(report: dict) -> str:
         wildcard = f'<p class="warn">Wildcard DNS detected: {e(", ".join(report["wildcard_ips"]))}</p>'
     cards = "".join(f'<div class="card"><b>{s[k]}</b>{e(label)}</div>' for k, label in [
         ("subdomains", "subdomains"), ("resolved", "resolved"), ("live_http", "live over HTTP"),
-        ("takeover_candidates", "takeover candidates")])
+        ("takeover_candidates", "takeover candidates"),
+        ("header_issues", "hosts with header issues")])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

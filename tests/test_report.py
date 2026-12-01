@@ -17,7 +17,8 @@ def sample():
     probes = {
         "www.example.com": [
             ProbeResult(url="https://www.example.com/", status=200, title="Example Domain",
-                        server="ECS", final_url="https://www.example.com/", tech=["nginx"]),
+                        server="ECS", final_url="https://www.example.com/", tech=["nginx"],
+                        header_issues=["missing HSTS", "missing CSP"]),
             ProbeResult(url="http://www.example.com/", error="Timeout"),
         ],
         "evil.example.com": [
@@ -31,7 +32,9 @@ def sample():
 
 
 def test_summary_counts():
-    assert sample()["summary"] == {"subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1}
+    assert sample()["summary"] == {
+        "subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1, "header_issues": 1,
+    }
 
 
 def test_json_roundtrip():
@@ -47,6 +50,7 @@ def test_table_contents_and_control_chars_stripped():
     assert "no-address !" in out and "-> old.herokuapp.com" in out
     assert "takeover candidate" in out and "verify manually" in out
     assert "wildcard DNS detected: 1.2.3.4" in out
+    assert "2 issue(s)" in out and "sec www.example.com: missing HSTS, missing CSP" in out
     assert "\x1b" not in out and "\x07" not in out
 
 
@@ -61,6 +65,7 @@ def test_html_escapes_untrusted_content():
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in out
     assert out.startswith("<!DOCTYPE html>") and "Content-Security-Policy" in out
     assert 'class="takeover"' in out and "TLS: self-signed" in out
+    assert "missing HSTS, missing CSP" in out and "hosts with header issues" in out
     assert "http://www.example.com/ &mdash; Timeout" in out
     assert "<link" not in out and "src=\"http" not in out  # self-contained
 

@@ -12,6 +12,7 @@ import urllib3
 
 from .ct import USER_AGENT
 from .fingerprint import fingerprint
+from .headers import audit as audit_headers
 from .pool import map_threads
 from .ratelimit import RateLimiter
 
@@ -28,6 +29,8 @@ class ProbeResult:
     final_url: str | None = None
     redirects: list[str] = field(default_factory=list)
     tech: list[str] = field(default_factory=list)
+    security_headers: dict = field(default_factory=dict)
+    header_issues: list[str] = field(default_factory=list)
     tls_error: str | None = None
     error: str | None = None
 
@@ -75,6 +78,9 @@ def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5) -
             result.redirects = [r.url for r in resp.history]
             result.title = extract_title(body)
             result.tech = fingerprint(dict(resp.headers), body)
+            scheme = url.split(":", 1)[0]
+            result.security_headers, result.header_issues = audit_headers(
+                resp.headers, scheme=scheme)
             return result
         except requests.exceptions.SSLError as exc:
             if not verify:

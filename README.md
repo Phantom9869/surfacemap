@@ -13,7 +13,8 @@ security testing and learning. Give it a root domain and it will:
 2. **Resolve** every name (A / AAAA / CNAME chains), detect wildcard DNS and
    **flag dangling CNAMEs** as possible subdomain-takeover candidates.
 3. **Probe live hosts** over HTTPS and HTTP: status code, page title, `Server`
-   header, redirect chain, TLS certificate problems and simple tech fingerprints.
+   header, redirect chain, TLS certificate problems, simple tech fingerprints
+   and a security-header audit (HSTS, CSP, X-Frame-Options, and friends).
 4. **Report** as a terminal table, JSON, and a single self-contained HTML file.
 
 > [!WARNING]
@@ -81,20 +82,21 @@ $ surfacemap example.com
 [surfacemap] crt.sh: 4 names
 [surfacemap] resolving 5 names...
 [surfacemap] probing 4 hosts over HTTP/HTTPS...
-HOST                  DNS           ADDRESSES / CNAME         HTTP       TITLE           SERVER      TECH
---------------------  ------------  ------------------------  ---------  --------------  ----------  ----------------
-example.com           resolved      192.0.2.10                200 https  Example Domain  nginx       nginx
-api.example.com       resolved      192.0.2.20                401 https                  nginx       Express, nginx
+HOST                  DNS           ADDRESSES / CNAME         HTTP       TITLE           SERVER      TECH              SEC
+--------------------  ------------  ------------------------  ---------  --------------  ----------  ----------------  ----------
+example.com           resolved      192.0.2.10                200 https  Example Domain  nginx       nginx             ok
+api.example.com       resolved      192.0.2.20                401 https                  nginx       Express, nginx    2 issue(s)
 blog.example.com      no-address !  -> oldblog.herokuapp.com
-dev.example.com       resolved      198.51.100.7              200 http   Dashboard       Apache      Apache, PHP
-www.example.com       resolved      192.0.2.10                200 https  Example Domain  nginx       nginx
+dev.example.com       resolved      198.51.100.7              200 http   Dashboard       Apache      Apache, PHP       ok
+www.example.com       resolved      192.0.2.10                200 https  Example Domain  nginx       nginx             ok
 
 5 subdomains, 4 resolved, 4 live over HTTP, 1 takeover candidate(s)
   ! blog.example.com: dangling CNAME -> oldblog.herokuapp.com (Heroku): NXDOMAIN (verify manually)
+  sec api.example.com: missing HSTS, missing CSP
 ```
 
-The HTML report has summary cards, a filter box, highlighted takeover candidates
-and every probe result. It is one file with inline CSS, a strict
+The HTML report has summary cards, a filter box, highlighted takeover candidates,
+security-header issues and every probe result. It is one file with inline CSS, a strict
 Content-Security-Policy and no external requests, so it can be shared or archived.
 
 ## How it works
@@ -120,7 +122,9 @@ Content-Security-Policy and no external requests, so it can be shared or archive
 - **Probing** (`probe.py`): `https://` then `http://` for every resolving host,
   following up to 5 redirects and reading at most 256 KB of body. If the TLS
   certificate fails verification, the problem is recorded and the request is
-  retried without verification so the service still appears.
+  retried without verification so the service still appears. Each live response
+  is also audited (`headers.py`) for HSTS (HTTPS only), CSP, X-Frame-Options or
+  CSP `frame-ancestors`, `X-Content-Type-Options: nosniff` and Referrer-Policy.
 - **Fingerprinting** (`fingerprint.py`): a small table of regexes over headers,
   cookies and HTML (nginx, Apache, IIS, Cloudflare, CloudFront, WordPress,
   Next.js, PHP, ...) plus the `<meta name="generator">` tag.

@@ -45,7 +45,21 @@ def test_probe_captures_fields_and_redirects():
     assert r.final_url == "https://a.example.com/home"
     assert r.redirects == ["http://a.example.com/"]
     assert r.tech == ["Express", "nginx"]
+    assert "missing CSP" in r.header_issues
+    assert "missing HSTS" not in r.header_issues  # HTTP probe
     assert resp.closed
+
+
+def test_probe_records_security_headers_on_https():
+    resp = FakeResp(200, b"<title>Ok</title>", {
+        "Strict-Transport-Security": "max-age=31536000",
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    })
+    r = probe.probe_url("https://a.example.com/", session_with(resp))
+    assert r.header_issues == []
+    assert r.security_headers["strict-transport-security"] == "max-age=31536000"
 
 
 def test_probe_tls_error_falls_back_unverified():
