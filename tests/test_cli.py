@@ -125,3 +125,33 @@ def test_csv_stdout(capsys):
     out = capsys.readouterr().out
     assert out.startswith("root,host,")
     assert "example.com" in out
+
+
+def _mini_report(hosts):
+    return {"tool": "surfacemap", "root": "example.com", "generated_at": "2026-12-01T10:00:00+05:30",
+            "hosts": hosts}
+
+
+def test_diff_subcommand(tmp_path, capsys):
+    old = tmp_path / "old.json"
+    new = tmp_path / "new.json"
+    old.write_text(json.dumps(_mini_report([
+        {"name": "example.com", "status": "resolved", "a": ["1.1.1.1"], "aaaa": [], "cname": [], "http": []},
+        {"name": "gone.example.com", "status": "resolved", "a": ["2.2.2.2"], "aaaa": [], "cname": [], "http": []},
+    ])))
+    new.write_text(json.dumps(_mini_report([
+        {"name": "example.com", "status": "resolved", "a": ["9.9.9.9"], "aaaa": [], "cname": [], "http": []},
+        {"name": "api.example.com", "status": "resolved", "a": ["3.3.3.3"], "aaaa": [], "cname": [], "http": []},
+    ])))
+    out_json = tmp_path / "diff.json"
+    assert cli.main(["diff", str(old), str(new), "-j", str(out_json)]) == 0
+    captured = capsys.readouterr()
+    assert "1 added, 1 removed, 1 changed" in captured.out
+    assert "+ api.example.com" in captured.out and "- gone.example.com" in captured.out
+    data = json.loads(out_json.read_text())
+    assert data["action"] == "diff" and data["summary"]["added"] == 1
+
+
+def test_diff_missing_file(tmp_path, capsys):
+    assert cli.main(["diff", str(tmp_path / "missing.json"), str(tmp_path / "also.json")]) == 1
+    assert "cannot read" in capsys.readouterr().err

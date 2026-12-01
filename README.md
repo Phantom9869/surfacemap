@@ -57,6 +57,9 @@ surfacemap example.com --paths
 
 # JSON to stdout for piping into jq
 surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
+
+# Compare two saved JSON reports
+surfacemap diff yesterday.json today.json
 ```
 
 | Option | What it does |
@@ -74,6 +77,7 @@ surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
 | `--paths` | also GET `/.git/HEAD`, `/.env`, `/robots.txt` and `security.txt` (off by default) |
 | `-j FILE`, `-o FILE`, `--csv FILE` | write JSON (`-` = stdout) / HTML / CSV report |
 | `-q`, `--no-table` | no progress messages / no table |
+| `diff OLD.json NEW.json` | show hosts added, removed or changed between two reports |
 
 Exit codes: `0` success, `1` scan or output error, `2` bad arguments such as an
 invalid domain, `130` interrupted with Ctrl-C.
@@ -144,6 +148,9 @@ Content-Security-Policy and no external requests, so it can be shared or archive
   Next.js, PHP, ...) plus the `<meta name="generator">` tag.
 - **Concurrency**: a thread pool sized by `-c` and a shared rate limiter (`-r`)
   for DNS and HTTP; Ctrl-C cancels queued work and exits with 130.
+- **Diff** (`diff.py`): `surfacemap diff old.json new.json` compares two saved
+  reports and lists added, removed and changed hosts (DNS status, addresses,
+  live HTTP, new or cleared takeover flags).
 - **Reports** (`report.py`): untrusted text (titles, headers) is escaped in HTML
   and stripped of control characters in the terminal. Files are written atomically.
 

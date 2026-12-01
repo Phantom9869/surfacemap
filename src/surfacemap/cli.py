@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import __version__, report, scan
+from . import __version__, diff, report, scan
 from .domain import InvalidDomainError, validate_root
 
 NOTICE = "Only use surfacemap on domains you own or are explicitly authorized to test."
@@ -82,7 +82,47 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def build_diff_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="surfacemap diff",
+        description="Compare two surfacemap JSON reports and list added, removed "
+                    "and changed hosts, including new takeover candidates.",
+    )
+    p.add_argument("old", help="older JSON report")
+    p.add_argument("new", help="newer JSON report")
+    p.add_argument("-j", "--json", metavar="FILE", help="write the diff as JSON ('-' for stdout)")
+    p.add_argument("-q", "--quiet", action="store_true", help="do not print the text diff")
+    return p
+
+
+def main_diff(argv) -> int:
+    parser = build_diff_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = diff.diff_reports(diff.load_report(args.old), diff.load_report(args.new))
+    except diff.DiffError as exc:
+        print(f"surfacemap: error: {exc}", file=sys.stderr)
+        return 1
+    json_stdout = args.json == "-"
+    if not args.quiet and not json_stdout:
+        print(diff.render_diff(result))
+    if args.json:
+        text = report.render_json(result)
+        if json_stdout:
+            sys.stdout.write(text)
+        else:
+            try:
+                report.write_atomic(args.json, text)
+            except OSError as exc:
+                print(f"surfacemap: error: {exc}", file=sys.stderr)
+                return 1
+    return 0
+
+
 def main(argv=None, *, run=scan.run) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "diff":
+        return main_diff(argv[1:])
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
