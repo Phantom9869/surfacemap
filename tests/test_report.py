@@ -18,13 +18,18 @@ def sample():
         "www.example.com": [
             ProbeResult(url="https://www.example.com/", status=200, title="Example Domain",
                         server="ECS", final_url="https://www.example.com/", tech=["nginx"],
-                        header_issues=["missing HSTS", "missing CSP"]),
+                        header_issues=["missing HSTS", "missing CSP"],
+                        tls={"subject": "example.com", "issuer": "example.com",
+                             "not_after": "2027-01-15T17:06:28Z", "days_left": 44,
+                             "expired": False, "expires_soon": False, "san": ["example.com"]}),
             ProbeResult(url="http://www.example.com/", error="Timeout"),
         ],
         "evil.example.com": [
             ProbeResult(url="https://evil.example.com/", status=200,
                         title='<script>alert(1)</script>\x1b[31m', server="x\x07y",
-                        final_url="https://evil.example.com/login", tls_error="self-signed"),
+                        final_url="https://evil.example.com/login", tls_error="self-signed",
+                        tls={"subject": "evil.example.com", "not_after": "2020-01-15T00:00:00Z",
+                             "days_left": -2512, "expired": True, "expires_soon": False}),
         ],
     }
     return report.build_report("example.com", recs, probes, wildcard={"1.2.3.4"},
@@ -33,7 +38,7 @@ def sample():
 
 def test_summary_counts():
     assert sample()["summary"] == {
-        "subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1, "header_issues": 1,
+        "subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1, "header_issues": 1, "tls_issues": 1,
     }
 
 
@@ -51,6 +56,8 @@ def test_table_contents_and_control_chars_stripped():
     assert "takeover candidate" in out and "verify manually" in out
     assert "wildcard DNS detected: 1.2.3.4" in out
     assert "2 issue(s)" in out and "sec www.example.com: missing HSTS, missing CSP" in out
+    assert "tls www.example.com: expires 2027-01-15 (44 days, CN=example.com)" in out
+    assert "tls evil.example.com: EXPIRED on 2020-01-15, CN=evil.example.com" in out
     assert "\x1b" not in out and "\x07" not in out
 
 
@@ -66,6 +73,8 @@ def test_html_escapes_untrusted_content():
     assert out.startswith("<!DOCTYPE html>") and "Content-Security-Policy" in out
     assert 'class="takeover"' in out and "TLS: self-signed" in out
     assert "missing HSTS, missing CSP" in out and "hosts with header issues" in out
+    assert "cert example.com until 2027-01-15" in out
+    assert "cert evil.example.com until 2020-01-15" in out and "TLS expiry issues" in out
     assert "http://www.example.com/ &mdash; Timeout" in out
     assert "<link" not in out and "src=\"http" not in out  # self-contained
 

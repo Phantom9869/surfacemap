@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from . import brute, ct, probe, report, resolve
+from . import brute, ct, probe, report, resolve, tls
 from . import sources as passive
 from .domain import filter_scope
 
@@ -33,7 +33,8 @@ class ScanError(RuntimeError):
 
 
 def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=None,
-        fetch_hackertarget=None, fetch_otx=None, log=lambda msg: None) -> dict:
+        fetch_hackertarget=None, fetch_otx=None, fetch_tls=None,
+        log=lambda msg: None) -> dict:
     client = dns_client or resolve.DnsClient(opts.dns_timeout, opts.nameservers)
     fetch_ct = fetch_ct or ct.fetch_crtsh
     sources: dict[str, set[str]] = {}
@@ -112,8 +113,9 @@ def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=No
         live = [r.name for r in records if r.resolved]
         log(f"probing {len(live)} hosts over HTTP/HTTPS...")
         kwargs = {"session_factory": session_factory} if session_factory else {}
+        tls_fn = fetch_tls if fetch_tls is not None else tls.fetch_certificate
         probes = probe.probe_many(live, workers=opts.workers, rate=opts.rate,
-                                  timeout=opts.timeout, **kwargs)
+                                  timeout=opts.timeout, fetch_tls=tls_fn, **kwargs)
 
     generated = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     return report.build_report(opts.root, records, probes, wildcard=wildcard,

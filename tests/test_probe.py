@@ -50,6 +50,17 @@ def test_probe_captures_fields_and_redirects():
     assert resp.closed
 
 
+def test_probe_attaches_tls_info_on_https_only():
+    def fake_tls(host, port, timeout):
+        assert (host, port, timeout) == ("a.example.com", 443, 8.0)
+        return {"subject": "a.example.com", "not_after": "2027-01-15T00:00:00Z", "expired": False}
+
+    https = probe.probe_url("https://a.example.com/", session_with(FakeResp(200)), fetch_tls=fake_tls)
+    assert https.tls["subject"] == "a.example.com"
+    http = probe.probe_url("http://a.example.com/", session_with(FakeResp(200)), fetch_tls=fake_tls)
+    assert http.tls is None
+
+
 def test_probe_records_security_headers_on_https():
     resp = FakeResp(200, b"<title>Ok</title>", {
         "Strict-Transport-Security": "max-age=31536000",

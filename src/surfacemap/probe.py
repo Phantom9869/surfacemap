@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import re
 import warnings
+from urllib.parse import urlparse
 from dataclasses import dataclass, field
 
 import requests
@@ -31,6 +32,7 @@ class ProbeResult:
     tech: list[str] = field(default_factory=list)
     security_headers: dict = field(default_factory=dict)
     header_issues: list[str] = field(default_factory=list)
+    tls: dict | None = None
     tls_error: str | None = None
     error: str | None = None
 
@@ -58,7 +60,21 @@ def _read_body(resp) -> str:
     return raw.decode(resp.encoding or "utf-8", errors="replace")
 
 
-def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5) -> ProbeResult:
+
+def _attach_tls(result: ProbeResult, url: str, timeout: float, fetch_tls) -> None:
+    if not fetch_tls or not url.lower().startswith("https://"):
+        return
+    parsed = urlparse(url)
+    if not parsed.hostname:
+        return
+    try:
+        result.tls = fetch_tls(parsed.hostname, parsed.port or 443, timeout)
+    except Exception:
+        # Certificate collection must not hide a successful probe.
+        result.tls = {"error": "tls lookup failed"}
+
+
+def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5, fetch_tls=None) -> ProbeResult:
     result = ProbeResult(url=url)
     verify = True
     for _ in range(2):
@@ -81,10 +97,12 @@ def probe_url(url: str, session, timeout: float = 8.0, max_redirects: int = 5) -
             scheme = url.split(":", 1)[0]
             result.security_headers, result.header_issues = audit_headers(
                 resp.headers, scheme=scheme)
+            _attach_tls(result, url, timeout, fetch_tls)
             return result
         except requests.exceptions.SSLError as exc:
             if not verify:
                 result.error = "SSLError"
+                _attach_tls(result, url, timeout, fetch_tls)
                 return result
             # Record the certificate problem, then retry without verification
             # so the host still shows up as live in the report.
@@ -110,13 +128,13 @@ def _short(exc: Exception) -> str:
     return "TLS verification failed"
 
 
-def probe_host(host: str, session, timeout: float = 8.0, schemes=("https", "http")) -> list[ProbeResult]:
-    return [probe_url(f"{scheme}://{host}/", session, timeout) for scheme in schemes]
+def probe_host(host: str, session, timeout: float = 8.0, schemes=("https", "http"), fetch_tls=None) -> list[ProbeResult]:
+    return [probe_url(f"{scheme}://{host}/", session, timeout, fetch_tls=fetch_tls) for scheme in schemes]
 
 
 def probe_many(hosts, *, workers: int = 10, rate: float = 0.0, timeout: float = 8.0,
                schemes=("https", "http"), session_factory=requests.Session,
-               on_result=None) -> dict[str, list[ProbeResult]]:
+               on_result=None, fetch_tls=None) -> dict[str, list[ProbeResult]]:
     limiter = RateLimiter(rate)
     hosts = list(hosts)
     if not hosts:
@@ -125,7 +143,7 @@ def probe_many(hosts, *, workers: int = 10, rate: float = 0.0, timeout: float = 
     def work(host):
         limiter.acquire()
         with session_factory() as sess:
-            res = probe_host(host, sess, timeout, schemes)
+            res = probe_host(host, sess, timeout, schemes, fetch_tls=fetch_tls)
         if on_result:
             on_result(host, res)
         return host, res

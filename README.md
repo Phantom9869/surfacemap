@@ -13,8 +13,8 @@ security testing and learning. Give it a root domain and it will:
 2. **Resolve** every name (A / AAAA / CNAME chains), detect wildcard DNS and
    **flag dangling CNAMEs** as possible subdomain-takeover candidates.
 3. **Probe live hosts** over HTTPS and HTTP: status code, page title, `Server`
-   header, redirect chain, TLS certificate problems, simple tech fingerprints
-   and a security-header audit (HSTS, CSP, X-Frame-Options, and friends).
+   header, redirect chain, TLS certificate expiry and SAN, simple tech
+   fingerprints and a security-header audit (HSTS, CSP, X-Frame-Options, and friends).
 4. **Report** as a terminal table, JSON, and a single self-contained HTML file.
 
 > [!WARNING]
@@ -93,6 +93,7 @@ www.example.com       resolved      192.0.2.10                200 https  Example
 5 subdomains, 4 resolved, 4 live over HTTP, 1 takeover candidate(s)
   ! blog.example.com: dangling CNAME -> oldblog.herokuapp.com (Heroku): NXDOMAIN (verify manually)
   sec api.example.com: missing HSTS, missing CSP
+  tls example.com: expires 2027-01-15 (45 days, CN=example.com)
 ```
 
 The HTML report has summary cards, a filter box, highlighted takeover candidates,
@@ -122,7 +123,9 @@ Content-Security-Policy and no external requests, so it can be shared or archive
 - **Probing** (`probe.py`): `https://` then `http://` for every resolving host,
   following up to 5 redirects and reading at most 256 KB of body. If the TLS
   certificate fails verification, the problem is recorded and the request is
-  retried without verification so the service still appears. Each live response
+  retried without verification so the service still appears. For HTTPS hosts the
+  certificate is read (`tls.py`) for subject, issuer, SAN and expiry; expired
+  or soon-to-expire (under 30 days) certificates are flagged. Each live response
   is also audited (`headers.py`) for HSTS (HTTPS only), CSP, X-Frame-Options or
   CSP `frame-ancestors`, `X-Content-Type-Options: nosniff` and Referrer-Policy.
 - **Fingerprinting** (`fingerprint.py`): a small table of regexes over headers,

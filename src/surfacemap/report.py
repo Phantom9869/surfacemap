@@ -40,6 +40,18 @@ def best_probe(host: dict) -> dict | None:
     return live[0] if live else None
 
 
+def tls_warning(info) -> str | None:
+    """Short warning for an expired or soon-to-expire certificate, else None."""
+    if not info or info.get("error") and not info.get("not_after"):
+        return None
+    if info.get("expired"):
+        return f"EXPIRED on {str(info.get('not_after') or '')[:10]}"
+    if info.get("expires_soon"):
+        days = info.get("days_left")
+        return f"expires in {days} day(s) ({str(info.get('not_after') or '')[:10]})"
+    return None
+
+
 def summarize(hosts: list[dict]) -> dict:
     return {
         "subdomains": len(hosts),
@@ -47,6 +59,7 @@ def summarize(hosts: list[dict]) -> dict:
         "live_http": sum(1 for h in hosts if any(p["status"] is not None for p in h["http"])),
         "takeover_candidates": sum(1 for h in hosts if h.get("takeover")),
         "header_issues": sum(1 for h in hosts if (p := best_probe(h)) and p.get("header_issues")),
+        "tls_issues": sum(1 for h in hosts if tls_warning((best_probe(h) or {}).get("tls"))),
     }
 
 
@@ -94,6 +107,19 @@ def render_table(report: dict) -> str:
         issues = (p or {}).get("header_issues") or []
         if issues:
             lines.append(f"  sec {_clean(h['name'])}: {_clean(', '.join(issues))}")
+    for h in report["hosts"]:
+        p = best_probe(h)
+        info = (p or {}).get("tls") or {}
+        warn = tls_warning(info)
+        if warn:
+            cn = info.get("subject") or ""
+            extra = f", CN={cn}" if cn else ""
+            lines.append(f"  tls {_clean(h['name'])}: {_clean(warn + extra)}")
+        elif info.get("not_after"):
+            days = info.get("days_left")
+            cn = info.get("subject") or ""
+            extra = f", CN={cn}" if cn else ""
+            lines.append(f"  tls {_clean(h['name'])}: expires {str(info['not_after'])[:10]} ({days} days{extra})")
     if report.get("wildcard_ips"):
         lines.append("  wildcard DNS detected: " + ", ".join(report["wildcard_ips"]))
     return "\n".join(lines)
@@ -141,6 +167,12 @@ def render_html(report: dict) -> str:
                 bits.append(f'&rarr; {e(p["final_url"])}')
             if p["tls_error"]:
                 bits.append(f'<span class="warn">TLS: {e(p["tls_error"])}</span>')
+            info = p.get("tls") or {}
+            if info.get("not_after"):
+                cls = "warn" if tls_warning(info) else "muted"
+                bits.append(f'<span class="{cls}">cert {e(str(info.get("subject") or ""))} until {e(str(info["not_after"])[:10])}</span>')
+            elif info.get("error"):
+                bits.append(f'<span class="muted">cert: {e(str(info["error"]))}</span>')
             if p.get("header_issues"):
                 bits.append(f'<span class="warn">{e(", ".join(p["header_issues"]))}</span>')
             probes.append("<div>" + " ".join(bits) + "</div>")
@@ -164,7 +196,8 @@ def render_html(report: dict) -> str:
     cards = "".join(f'<div class="card"><b>{s[k]}</b>{e(label)}</div>' for k, label in [
         ("subdomains", "subdomains"), ("resolved", "resolved"), ("live_http", "live over HTTP"),
         ("takeover_candidates", "takeover candidates"),
-        ("header_issues", "hosts with header issues")])
+        ("header_issues", "hosts with header issues"),
+        ("tls_issues", "TLS expiry issues")])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

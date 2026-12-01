@@ -43,7 +43,9 @@ def fake_ct(names):
 def test_full_pipeline_with_ct():
     opts = scan.ScanOptions(root="example.com", rate=0)
     out = scan.run(opts, dns_client=FakeDns(ZONE), session_factory=FakeSession,
-                   fetch_ct=fake_ct(["www.example.com", "blog.example.com", "ghost.example.com"]))
+                   fetch_ct=fake_ct(["www.example.com", "blog.example.com", "ghost.example.com"]),
+                   fetch_tls=lambda *a, **k: {"subject": "example.com", "not_after": "2027-01-15T00:00:00Z",
+                                              "days_left": 44, "expired": False, "expires_soon": False})
     names = [h["name"] for h in out["hosts"]]
     assert names == ["example.com", "blog.example.com", "ghost.example.com", "www.example.com"]
     byname = {h["name"]: h for h in out["hosts"]}
@@ -51,6 +53,7 @@ def test_full_pipeline_with_ct():
     assert byname["blog.example.com"]["takeover"]
     assert byname["ghost.example.com"]["status"] == "nxdomain"
     assert byname["www.example.com"]["http"][0]["title"] == "Hi"
+    assert byname["www.example.com"]["http"][0]["tls"]["subject"] == "example.com"
     assert out["summary"]["live_http"] == 2 and out["sources"] == {"crtsh": 3}
 
 
