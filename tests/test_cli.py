@@ -155,3 +155,8 @@ def test_diff_subcommand(tmp_path, capsys):
 def test_diff_missing_file(tmp_path, capsys):
     assert cli.main(["diff", str(tmp_path / "missing.json"), str(tmp_path / "also.json")]) == 1
     assert "cannot read" in capsys.readouterr().err
+
+
+def test_limit_flag():
+    assert cli.main(["example.com", "--limit", "25", "-q", "--no-table"], run=fake_run) == 0
+    assert fake_run.opts.limit == 25

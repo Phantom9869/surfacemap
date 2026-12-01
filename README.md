@@ -69,6 +69,7 @@ surfacemap diff yesterday.json today.json
 | `--no-ct` | skip crt.sh |
 | `--no-hackertarget`, `--no-otx` | skip HackerTarget hostsearch / AlienVault OTX |
 | `-x NAME` | exclude NAME and everything under it (repeatable) |
+| `--limit N` | resolve at most N names (the root is always kept) |
 | `-c N` | worker threads for DNS and HTTP (default 10) |
 | `-r PER_SEC` | max new jobs per second, `0` for unlimited (default 10) |
 | `-t SEC`, `--dns-timeout SEC` | HTTP / DNS timeouts |
@@ -121,7 +122,8 @@ Content-Security-Policy and no external requests, so it can be shared or archive
   sources returned. Skip either with `--no-hackertarget` or `--no-otx`.
 - **Scope** (`domain.py`): only the root and its subdomains are kept
   (`badexample.com` and `example.com.evil.net` are dropped), and `--exclude`
-  removes whole subtrees.
+  removes whole subtrees. `--limit N` caps how many names are resolved after
+  enumeration (the root is always kept), which helps when a source returns thousands of names.
 - **Brute force** (`brute.py`): the bundled list lives in
   `src/surfacemap/data/subdomains.txt`. Before brute forcing, two random labels are
   resolved; if they answer, the domain has wildcard DNS and matches that only

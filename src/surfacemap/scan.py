@@ -27,6 +27,7 @@ class ScanOptions:
     use_hackertarget: bool = False
     use_otx: bool = False
     check_paths: bool = False
+    limit: int | None = None
 
 
 class ScanError(RuntimeError):
@@ -86,6 +87,18 @@ def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=No
     base = filter_scope([opts.root, *sources], opts.root, opts.excludes)
     if opts.root in base:
         sources.setdefault(opts.root, set()).add("input")
+
+    total_before = len(base) + len(brute_names)
+    if opts.limit is not None and total_before > opts.limit:
+        reserved = 1 if opts.root in base else 0
+        room = max(0, opts.limit - reserved)
+        rest = [n for n in base if n != opts.root]
+        kept = rest[:room]
+        leftover = max(0, room - len(kept))
+        dropped = (len(rest) - len(kept)) + max(0, len(brute_names) - leftover)
+        base = ([opts.root] if opts.root in base else []) + kept
+        brute_names = brute_names[:leftover]
+        log(f"warning: limited to {opts.limit} names ({dropped} dropped; use --limit to change)")
 
     log(f"resolving {len(base) + len(brute_names)} names...")
     records = resolve.resolve_many(base, client, workers=opts.workers, rate=opts.rate)

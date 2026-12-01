@@ -59,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--wordlist-limit", type=positive_int, metavar="N", help="use only the first N words")
     src.add_argument("-x", "--exclude", action="append", default=[], metavar="NAME",
                      help="exclude NAME and everything under it (repeatable)")
+    src.add_argument("--limit", type=positive_int, metavar="N",
+                     help="resolve at most N names (root is always kept)")
     net = p.add_argument_group("network")
     net.add_argument("-c", "--concurrency", type=positive_int, default=10, metavar="N",
                      help="worker threads for DNS and HTTP (default: 10)")
@@ -143,7 +145,7 @@ def main(argv=None, *, run=scan.run) -> int:
         rate=args.rate, timeout=args.timeout, dns_timeout=args.dns_timeout,
         nameservers=args.nameserver, probe=not args.no_probe,
         use_hackertarget=not args.no_hackertarget, use_otx=not args.no_otx,
-        check_paths=args.paths,
+        check_paths=args.paths, limit=args.limit,
     )
     try:
         result = run(opts, log=log)

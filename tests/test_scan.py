@@ -164,3 +164,22 @@ def test_path_checks_run_on_live_hosts():
     assert byname["example.com"]["paths"][0]["interesting"] is True
     assert "SECRET_KEY" in byname["example.com"]["paths"][0]["snippet"]
     assert out["summary"]["exposed_paths"] == 1
+
+
+def test_limit_keeps_root_and_drops_the_rest():
+    names = [f"h{i}.example.com" for i in range(8)]
+    logs = []
+    opts = scan.ScanOptions(root="example.com", probe=False, rate=0, limit=3)
+    out = scan.run(opts, dns_client=FakeDns(ZONE), fetch_ct=fake_ct(names), log=logs.append)
+    kept = [h["name"] for h in out["hosts"]]
+    assert kept[0] == "example.com"
+    assert len(kept) == 3
+    assert any("limited to 3 names" in m and "dropped" in m for m in logs)
+
+
+def test_limit_not_applied_when_under_cap():
+    opts = scan.ScanOptions(root="example.com", probe=False, rate=0, limit=50)
+    out = scan.run(opts, dns_client=FakeDns(ZONE),
+                   fetch_ct=fake_ct(["www.example.com", "blog.example.com"]))
+    assert {h["name"] for h in out["hosts"]} == {
+        "example.com", "www.example.com", "blog.example.com"}
