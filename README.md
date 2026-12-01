@@ -116,7 +116,7 @@ Content-Security-Policy and no external requests, so it can be shared or archive
 - **Resolution** (`resolve.py`): follows CNAME chains hop by hop (loop-safe), then
   asks for A and AAAA. A CNAME whose final target has no address is reported as a
   dangling CNAME, labelled with the service when the target matches a known
-  hosting provider (S3, Azure, Heroku, GitHub Pages, Netlify, ...).
+  hosting provider (S3, Azure, Heroku, GitHub Pages, Netlify, Cloudflare Pages, Firebase, Vercel, Render, ...).
 - **Probing** (`probe.py`): `https://` then `http://` for every resolving host,
   following up to 5 redirects and reading at most 256 KB of body. If the TLS
   certificate fails verification, the problem is recorded and the request is

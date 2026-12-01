@@ -39,6 +39,14 @@ def test_dangling_cname_to_known_service_flagged():
     assert "dangling CNAME" in rec.takeover and "NXDOMAIN" in rec.takeover
 
 
+def test_dangling_cname_to_cloudflare_pages_flagged():
+    c = FakeDns({("docs.example.com", "CNAME"): ["unused.pages.dev"]})
+    rec = resolve.resolve_host("docs.example.com", c)
+    assert rec.status == "no-address"
+    assert rec.service == "Cloudflare Pages"
+    assert "unused.pages.dev" in rec.takeover
+
+
 def test_dangling_cname_unknown_service_still_flagged():
     c = FakeDns({("x.example.com", "CNAME"): ["gone.example.net"], ("gone.example.net", "A"): []})
     rec = resolve.resolve_host("x.example.com", c)
@@ -67,7 +75,14 @@ def test_dns_error_recorded():
 def test_match_service():
     assert resolve.match_service("bucket.s3.amazonaws.com.") == "AWS S3"
     assert resolve.match_service("bucket.s3-website-us-east-1.amazonaws.com") == "AWS S3 website"
+    assert resolve.match_service("acme.pages.dev") == "Cloudflare Pages"
+    assert resolve.match_service("app.web.app") == "Firebase"
+    assert resolve.match_service("shop.azurefd.net") == "Azure Front Door"
+    assert resolve.match_service("cname.vercel-dns.com") == "Vercel"
+    assert resolve.match_service("org.ondigitalocean.app") == "DigitalOcean App Platform"
     assert resolve.match_service("notgithub.io.example.com") is None
+    assert resolve.match_service("pages.dev.evil.net") is None
+    assert resolve.match_service("web.app.example.com") is None
 
 
 def test_detect_wildcard():
