@@ -100,3 +100,35 @@ def test_excluded_root_with_failed_ct_raises():
     opts = scan.ScanOptions(root="example.com", excludes=["example.com"], probe=False)
     with pytest.raises(scan.ScanError, match="503"):
         scan.run(opts, dns_client=FakeDns(ZONE), fetch_ct=boom)
+
+
+def test_hackertarget_and_otx_names_are_merged():
+    def ht(root, timeout, excludes):
+        from surfacemap.domain import filter_scope
+        return filter_scope(["api.example.com"], root, excludes)
+
+    def otx(root, timeout, excludes):
+        from surfacemap.domain import filter_scope
+        return filter_scope(["api.example.com", "dev.example.com"], root, excludes)
+
+    opts = scan.ScanOptions(root="example.com", use_ct=False, use_hackertarget=True,
+                            use_otx=True, probe=False, rate=0)
+    out = scan.run(opts, dns_client=FakeDns(ZONE), fetch_hackertarget=ht, fetch_otx=otx)
+    byname = {h["name"]: h for h in out["hosts"]}
+    assert set(byname) == {"example.com", "api.example.com", "dev.example.com"}
+    assert byname["api.example.com"]["sources"] == ["hackertarget", "otx"]
+    assert byname["dev.example.com"]["sources"] == ["otx"]
+    assert out["sources"] == {"hackertarget": 1, "otx": 2}
+
+
+def test_passive_source_failure_is_warning_when_root_resolves():
+    def boom(*a, **k):
+        from surfacemap.sources import SourceError
+        raise SourceError("HackerTarget HTTP 429")
+
+    logs = []
+    opts = scan.ScanOptions(root="example.com", use_ct=False, use_hackertarget=True,
+                            probe=False, rate=0)
+    out = scan.run(opts, dns_client=FakeDns(ZONE), fetch_hackertarget=boom, log=logs.append)
+    assert [h["name"] for h in out["hosts"]] == ["example.com"]
+    assert any("429" in m for m in logs)

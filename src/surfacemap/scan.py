@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from . import brute, ct, probe, report, resolve
+from . import sources as passive
 from .domain import filter_scope
 
 
@@ -23,6 +24,8 @@ class ScanOptions:
     dns_timeout: float = 3.0
     nameservers: list[str] | None = None
     probe: bool = True
+    use_hackertarget: bool = False
+    use_otx: bool = False
 
 
 class ScanError(RuntimeError):
@@ -30,7 +33,7 @@ class ScanError(RuntimeError):
 
 
 def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=None,
-        log=lambda msg: None) -> dict:
+        fetch_hackertarget=None, fetch_otx=None, log=lambda msg: None) -> dict:
     client = dns_client or resolve.DnsClient(opts.dns_timeout, opts.nameservers)
     fetch_ct = fetch_ct or ct.fetch_crtsh
     sources: dict[str, set[str]] = {}
@@ -46,6 +49,25 @@ def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=No
                 sources.setdefault(n, set()).add("crtsh")
             log(f"crt.sh: {len(names)} names")
         except ct.CTError as exc:
+            failures.append(str(exc))
+            log(f"warning: {exc}")
+
+    extra = []
+    if opts.use_hackertarget:
+        extra.append(("hackertarget", "HackerTarget hostsearch",
+                      fetch_hackertarget or passive.fetch_hackertarget))
+    if opts.use_otx:
+        extra.append(("otx", "AlienVault OTX passive DNS",
+                      fetch_otx or passive.fetch_otx))
+    for key, label, fetch in extra:
+        log(f"querying {label}...")
+        try:
+            names = fetch(opts.root, timeout=max(opts.timeout, 30.0), excludes=opts.excludes)
+            counts[key] = len(names)
+            for n in names:
+                sources.setdefault(n, set()).add(key)
+            log(f"{key}: {len(names)} names")
+        except passive.SourceError as exc:
             failures.append(str(exc))
             log(f"warning: {exc}")
 

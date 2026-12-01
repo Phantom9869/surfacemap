@@ -8,7 +8,8 @@ A small, dependency-light **subdomain and attack-surface mapper** for authorized
 security testing and learning. Give it a root domain and it will:
 
 1. **Enumerate subdomains passively** from certificate transparency logs (crt.sh),
-   with an optional, rate-limited wordlist DNS brute force.
+   HackerTarget hostsearch and AlienVault OTX passive DNS, with an optional,
+   rate-limited wordlist DNS brute force.
 2. **Resolve** every name (A / AAAA / CNAME chains), detect wildcard DNS and
    **flag dangling CNAMEs** as possible subdomain-takeover candidates.
 3. **Probe live hosts** over HTTPS and HTTP: status code, page title, `Server`
@@ -17,7 +18,7 @@ security testing and learning. Give it a root domain and it will:
 
 > [!WARNING]
 > **Only use surfacemap on domains you own or are explicitly authorized to test.**
-> Certificate transparency lookups are passive, but DNS brute forcing and HTTP
+> Certificate transparency, HackerTarget and OTX lookups are passive, but DNS brute forcing and HTTP
 > probing send traffic to the target. Takeover flags are informational hints for
 > the domain owner to verify; surfacemap never tries to claim or exploit anything.
 
@@ -56,7 +57,8 @@ surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
 | --- | --- |
 | `-b`, `--brute` | also try `word.domain` for each word in the wordlist |
 | `-w FILE`, `--wordlist-limit N` | custom wordlist / only the first N words |
-| `--no-ct` | skip crt.sh (with `--brute` this is a pure DNS run) |
+| `--no-ct` | skip crt.sh |
+| `--no-hackertarget`, `--no-otx` | skip HackerTarget hostsearch / AlienVault OTX |
 | `-x NAME` | exclude NAME and everything under it (repeatable) |
 | `-c N` | worker threads for DNS and HTTP (default 10) |
 | `-r PER_SEC` | max new jobs per second, `0` for unlimited (default 10) |
@@ -100,6 +102,10 @@ Content-Security-Policy and no external requests, so it can be shared or archive
 - **Certificate transparency** (`ct.py`): queries `https://crt.sh/?q=%.domain&output=json`,
   splits each certificate's SAN list, strips wildcards, lowercases, IDNA-encodes and
   dedupes. Transient 429/5xx responses are retried with backoff.
+- **Other passive sources** (`sources.py`): HackerTarget hostsearch and AlienVault OTX
+  passive DNS, both read-only public APIs. Failures (rate limits, outages, odd
+  payloads) are warnings; the scan continues with whatever names the other
+  sources returned. Skip either with `--no-hackertarget` or `--no-otx`.
 - **Scope** (`domain.py`): only the root and its subdomains are kept
   (`badexample.com` and `example.com.evil.net` are dropped), and `--exclude`
   removes whole subtrees.
@@ -130,7 +136,7 @@ pip install -e ".[dev]"
 pytest -q --cov=surfacemap
 ```
 
-Every network call (crt.sh, DNS, HTTP) is mocked in the test suite, so the tests
+Every network call (crt.sh, HackerTarget, OTX, DNS, HTTP) is mocked in the test suite, so the tests
 run offline. CI runs on Python 3.10, 3.11 and 3.13 and also builds the wheel.
 
 ## License

@@ -49,7 +49,8 @@ def test_options_passed_through(capsys):
     assert rc == 0
     o = fake_run.opts
     assert (o.root, o.brute, o.wordlist_limit, o.excludes, o.workers, o.rate, o.timeout, o.probe,
-            o.nameservers) == ("example.com", True, 20, ["dev.example.com"], 4, 2.5, 3.0, False, ["1.1.1.1"])
+            o.nameservers, o.use_hackertarget, o.use_otx) == (
+        "example.com", True, 20, ["dev.example.com"], 4, 2.5, 3.0, False, ["1.1.1.1"], True, True)
     captured = capsys.readouterr()
     assert "example.com" in captured.out and "[surfacemap] working" in captured.err
 
@@ -88,6 +89,19 @@ def test_scan_error_exits_1(capsys):
     assert "crt.sh HTTP 503" in capsys.readouterr().err
 
 
-def test_no_ct_without_brute_note(capsys):
+def test_no_sources_without_brute_note(capsys):
+    cli.main(["example.com", "--no-ct", "--no-hackertarget", "--no-otx", "-q"], run=fake_run)
+    assert "only the root domain itself is checked" in capsys.readouterr().err
+
+
+def test_no_ct_alone_does_not_warn_about_empty_enum(capsys):
     cli.main(["example.com", "--no-ct", "-q"], run=fake_run)
-    assert "only checks the root domain" in capsys.readouterr().err
+    assert "only the root domain" not in capsys.readouterr().err
+
+
+def test_passive_source_flags(capsys):
+    assert cli.main(["example.com", "--no-hackertarget", "--no-otx", "-q", "--no-table"],
+                    run=fake_run) == 0
+    assert fake_run.opts.use_hackertarget is False
+    assert fake_run.opts.use_otx is False
+    assert fake_run.opts.use_ct is True

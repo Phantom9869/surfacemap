@@ -50,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     src = p.add_argument_group("enumeration")
     src.add_argument("--no-ct", action="store_true", help="skip the crt.sh certificate transparency lookup")
+    src.add_argument("--no-hackertarget", action="store_true",
+                     help="skip the HackerTarget hostsearch lookup")
+    src.add_argument("--no-otx", action="store_true",
+                     help="skip the AlienVault OTX passive DNS lookup")
     src.add_argument("-b", "--brute", action="store_true", help="also brute force subdomains from a wordlist")
     src.add_argument("-w", "--wordlist", metavar="FILE", help="wordlist for --brute (default: bundled list)")
     src.add_argument("--wordlist-limit", type=positive_int, metavar="N", help="use only the first N words")
@@ -81,8 +85,9 @@ def main(argv=None, *, run=scan.run) -> int:
         root = validate_root(args.domain)
     except InvalidDomainError as exc:
         parser.error(str(exc))
-    if args.no_ct and not args.brute:
-        print("note: --no-ct without --brute only checks the root domain itself", file=sys.stderr)
+    if args.no_ct and args.no_hackertarget and args.no_otx and not args.brute:
+        print("note: no enumeration sources enabled; only the root domain itself is checked",
+              file=sys.stderr)
 
     def log(msg):
         if not args.quiet:
@@ -93,6 +98,7 @@ def main(argv=None, *, run=scan.run) -> int:
         wordlist_limit=args.wordlist_limit, excludes=args.exclude, workers=args.concurrency,
         rate=args.rate, timeout=args.timeout, dns_timeout=args.dns_timeout,
         nameservers=args.nameserver, probe=not args.no_probe,
+        use_hackertarget=not args.no_hackertarget, use_otx=not args.no_otx,
     )
     try:
         result = run(opts, log=log)
