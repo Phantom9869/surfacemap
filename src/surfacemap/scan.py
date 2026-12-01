@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from . import brute, ct, probe, report, resolve, tls
+from . import brute, ct, paths, probe, report, resolve, tls
 from . import sources as passive
 from .domain import filter_scope
 
@@ -26,6 +26,7 @@ class ScanOptions:
     probe: bool = True
     use_hackertarget: bool = False
     use_otx: bool = False
+    check_paths: bool = False
 
 
 class ScanError(RuntimeError):
@@ -117,6 +118,20 @@ def run(opts: ScanOptions, *, dns_client=None, session_factory=None, fetch_ct=No
         probes = probe.probe_many(live, workers=opts.workers, rate=opts.rate,
                                   timeout=opts.timeout, fetch_tls=tls_fn, **kwargs)
 
+    path_findings: dict[str, list] = {}
+    if opts.check_paths:
+        bases = {}
+        for rec in records:
+            if not rec.resolved:
+                continue
+            live = next((p for p in probes.get(rec.name, []) if p.alive), None)
+            bases[rec.name] = live.url if live else f"https://{rec.name}/"
+        log(f"checking common paths on {len(bases)} live hosts...")
+        kwargs = {"session_factory": session_factory} if session_factory else {}
+        path_findings = paths.check_many(
+            bases, workers=opts.workers, rate=opts.rate, timeout=opts.timeout, **kwargs)
+
     generated = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     return report.build_report(opts.root, records, probes, wildcard=wildcard,
-                               generated_at=generated, sources=counts)
+                               generated_at=generated, sources=counts,
+                               path_findings=path_findings)

@@ -15,12 +15,14 @@ security testing and learning. Give it a root domain and it will:
 3. **Probe live hosts** over HTTPS and HTTP: status code, page title, `Server`
    header, redirect chain, TLS certificate expiry and SAN, simple tech
    fingerprints and a security-header audit (HSTS, CSP, X-Frame-Options, and friends).
-4. **Report** as a terminal table, JSON, and a single self-contained HTML file.
+4. **Optionally check common paths** (`--paths`, off by default): a single GET
+   each for `/.git/HEAD`, `/.env`, `/robots.txt` and `security.txt`.
+5. **Report** as a terminal table, JSON, and a single self-contained HTML file.
 
 > [!WARNING]
 > **Only use surfacemap on domains you own or are explicitly authorized to test.**
-> Certificate transparency, HackerTarget and OTX lookups are passive, but DNS brute forcing and HTTP
-> probing send traffic to the target. Takeover flags are informational hints for
+> Certificate transparency, HackerTarget and OTX lookups are passive, but DNS brute forcing, HTTP
+> probing and `--paths` checks send traffic to the target. Takeover flags are informational hints for
 > the domain owner to verify; surfacemap never tries to claim or exploit anything.
 
 ## Install
@@ -50,6 +52,9 @@ surfacemap example.com --brute -w words.txt --wordlist-limit 500 -c 5 -r 3
 # DNS only, skip a subtree, write JSON and HTML reports
 surfacemap example.com --no-probe -x staging.example.com -j report.json -o report.html
 
+# Also check common paths (off by default; one GET each, no redirects)
+surfacemap example.com --paths
+
 # JSON to stdout for piping into jq
 surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
 ```
@@ -66,6 +71,7 @@ surfacemap example.com -q -j - | jq '.hosts[] | select(.takeover)'
 | `-t SEC`, `--dns-timeout SEC` | HTTP / DNS timeouts |
 | `--nameserver IP` | use a specific resolver (repeatable) |
 | `--no-probe` | skip HTTP/HTTPS probing |
+| `--paths` | also GET `/.git/HEAD`, `/.env`, `/robots.txt` and `security.txt` (off by default) |
 | `-j FILE`, `-o FILE` | write JSON (`-` = stdout) / HTML report |
 | `-q`, `--no-table` | no progress messages / no table |
 
@@ -128,6 +134,11 @@ Content-Security-Policy and no external requests, so it can be shared or archive
   or soon-to-expire (under 30 days) certificates are flagged. Each live response
   is also audited (`headers.py`) for HSTS (HTTPS only), CSP, X-Frame-Options or
   CSP `frame-ancestors`, `X-Content-Type-Options: nosniff` and Referrer-Policy.
+- **Exposed paths** (`paths.py`): with `--paths`, one GET each (no redirects) for
+  `/.git/HEAD`, `/.env`, `/robots.txt`, `/.well-known/security.txt` and
+  `/security.txt`. Only likely exposures (a real Git HEAD, a dotenv-like `.env`)
+  are flagged; `robots.txt` and `security.txt` are recorded as informational.
+  An exposed `.env` is reported by variable names only, never by values.
 - **Fingerprinting** (`fingerprint.py`): a small table of regexes over headers,
   cookies and HTML (nginx, Apache, IIS, Cloudflare, CloudFront, WordPress,
   Next.js, PHP, ...) plus the `<meta name="generator">` tag.

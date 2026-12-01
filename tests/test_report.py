@@ -32,13 +32,20 @@ def sample():
                              "days_left": -2512, "expired": True, "expires_soon": False}),
         ],
     }
+    path_findings = {
+        "www.example.com": [{
+            "path": "/.git/HEAD", "status": 200, "interesting": True,
+            "reason": "exposed Git HEAD", "snippet": "ref: refs/heads/main", "error": None,
+        }],
+    }
     return report.build_report("example.com", recs, probes, wildcard={"1.2.3.4"},
-                               generated_at="2026-11-30T00:00:00+05:30", sources={"crtsh": 3})
+                               generated_at="2026-11-30T00:00:00+05:30", sources={"crtsh": 3},
+                               path_findings=path_findings)
 
 
 def test_summary_counts():
     assert sample()["summary"] == {
-        "subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1, "header_issues": 1, "tls_issues": 1,
+        "subdomains": 3, "resolved": 2, "live_http": 2, "takeover_candidates": 1, "header_issues": 1, "tls_issues": 1, "exposed_paths": 1,
     }
 
 
@@ -58,6 +65,7 @@ def test_table_contents_and_control_chars_stripped():
     assert "2 issue(s)" in out and "sec www.example.com: missing HSTS, missing CSP" in out
     assert "tls www.example.com: expires 2027-01-15 (44 days, CN=example.com)" in out
     assert "tls evil.example.com: EXPIRED on 2020-01-15, CN=evil.example.com" in out
+    assert "path www.example.com: /.git/HEAD (exposed Git HEAD)" in out
     assert "\x1b" not in out and "\x07" not in out
 
 
@@ -75,6 +83,7 @@ def test_html_escapes_untrusted_content():
     assert "missing HSTS, missing CSP" in out and "hosts with header issues" in out
     assert "cert example.com until 2027-01-15" in out
     assert "cert evil.example.com until 2020-01-15" in out and "TLS expiry issues" in out
+    assert "/.git/HEAD" in out and "exposed Git HEAD" in out and "hosts with exposed paths" in out
     assert "http://www.example.com/ &mdash; Timeout" in out
     assert "<link" not in out and "src=\"http" not in out  # self-contained
 

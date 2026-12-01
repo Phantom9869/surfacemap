@@ -14,15 +14,17 @@ from . import __version__
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
-def host_to_dict(rec, probes=None) -> dict:
+def host_to_dict(rec, probes=None, path_findings=None) -> dict:
     data = asdict(rec)
     data["http"] = [asdict(p) for p in (probes or [])]
+    data["paths"] = list(path_findings or [])
     return data
 
 
 def build_report(root: str, records, probes: dict, *, wildcard=(), generated_at: str = "",
-                 sources: dict | None = None) -> dict:
-    hosts = [host_to_dict(r, probes.get(r.name)) for r in records]
+                 sources: dict | None = None, path_findings: dict | None = None) -> dict:
+    path_findings = path_findings or {}
+    hosts = [host_to_dict(r, probes.get(r.name), path_findings.get(r.name)) for r in records]
     return {
         "tool": "surfacemap",
         "version": __version__,
@@ -60,6 +62,7 @@ def summarize(hosts: list[dict]) -> dict:
         "takeover_candidates": sum(1 for h in hosts if h.get("takeover")),
         "header_issues": sum(1 for h in hosts if (p := best_probe(h)) and p.get("header_issues")),
         "tls_issues": sum(1 for h in hosts if tls_warning((best_probe(h) or {}).get("tls"))),
+        "exposed_paths": sum(1 for h in hosts if any(p.get("interesting") for p in h.get("paths") or [])),
     }
 
 
@@ -120,6 +123,11 @@ def render_table(report: dict) -> str:
             cn = info.get("subject") or ""
             extra = f", CN={cn}" if cn else ""
             lines.append(f"  tls {_clean(h['name'])}: expires {str(info['not_after'])[:10]} ({days} days{extra})")
+    for h in report["hosts"]:
+        for finding in h.get("paths") or []:
+            if finding.get("interesting"):
+                reason = finding.get("reason") or "exposed path"
+                lines.append(f"  path {_clean(h['name'])}: {_clean(finding['path'])} ({_clean(reason)})")
     if report.get("wildcard_ips"):
         lines.append("  wildcard DNS detected: " + ", ".join(report["wildcard_ips"]))
     return "\n".join(lines)
@@ -176,6 +184,14 @@ def render_html(report: dict) -> str:
             if p.get("header_issues"):
                 bits.append(f'<span class="warn">{e(", ".join(p["header_issues"]))}</span>')
             probes.append("<div>" + " ".join(bits) + "</div>")
+        for finding in h.get("paths") or []:
+            if finding.get("interesting"):
+                probes.append(
+                    f'<div class="warn">{e(finding["path"])} &mdash; {e(finding.get("reason") or "exposed")}'
+                    f'{" (" + e(finding["snippet"]) + ")" if finding.get("snippet") else ""}</div>'
+                )
+            elif finding.get("reason"):
+                probes.append(f'<div class="muted">{e(finding["path"])} &mdash; {e(finding["reason"])}</div>')
         best = best_probe(h)
         tech = "".join(f'<span class="tag">{e(t)}</span>' for t in (best["tech"] if best else []))
         dns_bits = [e(x) for x in h["a"] + h["aaaa"]]
@@ -197,7 +213,8 @@ def render_html(report: dict) -> str:
         ("subdomains", "subdomains"), ("resolved", "resolved"), ("live_http", "live over HTTP"),
         ("takeover_candidates", "takeover candidates"),
         ("header_issues", "hosts with header issues"),
-        ("tls_issues", "TLS expiry issues")])
+        ("tls_issues", "TLS expiry issues"),
+        ("exposed_paths", "hosts with exposed paths")])
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

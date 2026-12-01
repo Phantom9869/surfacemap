@@ -49,8 +49,8 @@ def test_options_passed_through(capsys):
     assert rc == 0
     o = fake_run.opts
     assert (o.root, o.brute, o.wordlist_limit, o.excludes, o.workers, o.rate, o.timeout, o.probe,
-            o.nameservers, o.use_hackertarget, o.use_otx) == (
-        "example.com", True, 20, ["dev.example.com"], 4, 2.5, 3.0, False, ["1.1.1.1"], True, True)
+            o.nameservers, o.use_hackertarget, o.use_otx, o.check_paths) == (
+        "example.com", True, 20, ["dev.example.com"], 4, 2.5, 3.0, False, ["1.1.1.1"], True, True, False)
     captured = capsys.readouterr()
     assert "example.com" in captured.out and "[surfacemap] working" in captured.err
 
@@ -105,3 +105,8 @@ def test_passive_source_flags(capsys):
     assert fake_run.opts.use_hackertarget is False
     assert fake_run.opts.use_otx is False
     assert fake_run.opts.use_ct is True
+
+
+def test_paths_flag_enables_checks():
+    assert cli.main(["example.com", "--paths", "-q", "--no-table"], run=fake_run) == 0
+    assert fake_run.opts.check_paths is True

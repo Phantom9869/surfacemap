@@ -135,3 +135,32 @@ def test_passive_source_failure_is_warning_when_root_resolves():
     out = scan.run(opts, dns_client=FakeDns(ZONE), fetch_hackertarget=boom, log=logs.append)
     assert [h["name"] for h in out["hosts"]] == ["example.com"]
     assert any("429" in m for m in logs)
+
+
+def test_path_checks_run_on_live_hosts():
+    findings = {
+        "example.com": [{
+            "path": "/.env", "status": 200, "interesting": True,
+            "reason": "exposed .env file", "snippet": "keys: SECRET_KEY", "error": None,
+        }],
+        "www.example.com": [{
+            "path": "/robots.txt", "status": 200, "interesting": False,
+            "reason": "robots.txt present", "snippet": None, "error": None,
+        }],
+    }
+
+    def fake_check(bases, **kwargs):
+        assert "example.com" in bases and "www.example.com" in bases
+        assert "blog.example.com" not in bases  # not resolved
+        return findings
+
+    import surfacemap.paths as paths_mod
+    opts = scan.ScanOptions(root="example.com", check_paths=True, rate=0)
+    with mock.patch.object(paths_mod, "check_many", side_effect=fake_check):
+        out = scan.run(opts, dns_client=FakeDns(ZONE), session_factory=FakeSession,
+                       fetch_ct=fake_ct(["www.example.com", "blog.example.com"]),
+                       fetch_tls=lambda *a, **k: None)
+    byname = {h["name"]: h for h in out["hosts"]}
+    assert byname["example.com"]["paths"][0]["interesting"] is True
+    assert "SECRET_KEY" in byname["example.com"]["paths"][0]["snippet"]
+    assert out["summary"]["exposed_paths"] == 1

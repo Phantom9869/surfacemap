@@ -70,6 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="DNS timeout in seconds (default: 3)")
     net.add_argument("--nameserver", action="append", metavar="IP", help="DNS server to use (repeatable)")
     net.add_argument("--no-probe", action="store_true", help="skip HTTP/HTTPS probing")
+    net.add_argument("--paths", action="store_true",
+                     help="also GET common paths (/.git/HEAD, /.env, /robots.txt, "
+                          "/.well-known/security.txt, /security.txt); off by default")
     out = p.add_argument_group("output")
     out.add_argument("-j", "--json", metavar="FILE", help="write a JSON report ('-' for stdout)")
     out.add_argument("-o", "--html", metavar="FILE", help="write a self-contained HTML report")
@@ -99,6 +102,7 @@ def main(argv=None, *, run=scan.run) -> int:
         rate=args.rate, timeout=args.timeout, dns_timeout=args.dns_timeout,
         nameservers=args.nameserver, probe=not args.no_probe,
         use_hackertarget=not args.no_hackertarget, use_otx=not args.no_otx,
+        check_paths=args.paths,
     )
     try:
         result = run(opts, log=log)
