@@ -24,7 +24,7 @@ def test_help_mentions_authorization(capsys):
 def test_version(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "surfacemap 0.1.0" in capsys.readouterr().out
+    assert "surfacemap 0.2.0" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("bad", ["not a domain", "localhost", "1.2.3.4", "bad-.com", "a..b.com"])
