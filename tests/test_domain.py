@@ -18,6 +18,9 @@ from surfacemap.domain import (
         ("*.example.com", "example.com"),
         ("*.*.dev.example.com", "dev.example.com"),
         ("https://api.example.com/path?q=1", "api.example.com"),
+        ("https://foo.bar:pass@example.com/path", "example.com"),
+        ("foo.bar:secret@api.example.com", "api.example.com"),
+        ("https://user@api.example.com:8443/path", "api.example.com"),
         ("example.com:8443", "example.com"),
         (".example.com", "example.com"),
         ("bücher.example", "xn--bcher-kva.example"),
@@ -48,6 +51,23 @@ def test_validate_root_accepts_and_normalizes():
 def test_validate_root_rejects(bad):
     with pytest.raises(InvalidDomainError):
         validate_root(bad)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "https://foo.bar:pass@example.com",
+        "https://user@example.com/path",
+        "user:pass@example.com",
+    ],
+)
+def test_validate_root_rejects_credentials(raw):
+    """A pasted URL with userinfo must not be treated as a different host."""
+    with pytest.raises(InvalidDomainError, match="credentials"):
+        validate_root(raw)
+    # The hostname itself is still recovered, so scope checks stay correct
+    # if a name like this appears in a source list.
+    assert normalize(raw) == "example.com"
 
 
 def test_in_scope():

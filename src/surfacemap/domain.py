@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Iterable
+from urllib.parse import urlsplit
 
 _LABEL_RE = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 
@@ -12,13 +13,45 @@ class InvalidDomainError(ValueError):
     """Raised when a root domain is not a valid DNS name."""
 
 
+def _authority(name: str) -> str:
+    """Return the host[:port] from a pasted hostname or URL, dropping userinfo."""
+    if "://" in name:
+        parts = urlsplit(name)
+        if parts.hostname:
+            if parts.port:
+                host = parts.hostname
+                if ":" in host and not host.startswith("["):
+                    host = f"[{host}]"
+                return f"{host}:{parts.port}"
+            return parts.hostname
+        name = name.split("://", 1)[1]
+    # Cut path/query/fragment first so a later @ in a query is ignored.
+    for sep in ("/", "?", "#"):
+        name = name.split(sep, 1)[0]
+    if "@" in name:
+        name = name.rsplit("@", 1)[1]
+    return name
+
+
+def _has_userinfo(raw: str) -> bool:
+    """True if a pasted domain or URL includes userinfo (user[:password]@host)."""
+    text = (raw or "").strip()
+    if not text:
+        return False
+    if "://" in text:
+        parts = urlsplit(text)
+        return bool(parts.username or parts.password)
+    authority = text
+    for sep in ("/", "?", "#"):
+        authority = authority.split(sep, 1)[0]
+    return "@" in authority
+
+
 def normalize(name: str) -> str:
     """Normalize a hostname: strip whitespace, lowercase, drop a trailing dot,
-    a leading wildcard label and any scheme/path/port someone pasted in."""
+    a leading wildcard label and any scheme/userinfo/path/port someone pasted in."""
     name = (name or "").strip().lower()
-    if "://" in name:
-        name = name.split("://", 1)[1]
-    name = name.split("/", 1)[0]
+    name = _authority(name)
     if name.startswith("[") or name.count(":") > 1:
         return name  # IPv6 literal, leave alone (rejected by is_valid_hostname)
     name = name.split(":", 1)[0]
@@ -49,6 +82,10 @@ def is_valid_hostname(name: str) -> bool:
 
 def validate_root(domain: str) -> str:
     """Normalize and validate a root domain given on the command line."""
+    if _has_userinfo(domain):
+        raise InvalidDomainError(
+            "credentials in the domain are not allowed; pass only the hostname"
+        )
     norm = normalize(domain)
     if not is_valid_hostname(norm) or "." not in norm:
         raise InvalidDomainError(f"invalid domain: {domain!r}")
