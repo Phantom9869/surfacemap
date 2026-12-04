@@ -1,3 +1,4 @@
+import pytest
 from surfacemap.brute import candidates, load_wordlist
 
 
@@ -22,3 +23,8 @@ def test_wordlist_limit():
 def test_candidates_are_scoped_and_valid():
     out = candidates("example.com", ["www", "api", "bad_label", "dev"], excludes=["dev.example.com"])
     assert out == ["api.example.com", "www.example.com"]
+
+
+def test_wordlist_rejects_a_directory(tmp_path):
+    with pytest.raises(IsADirectoryError, match="directory, not a file"):
+        load_wordlist(str(tmp_path))

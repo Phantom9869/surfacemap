@@ -11,7 +11,10 @@ from .domain import filter_scope, normalize
 def load_wordlist(path: str | None = None, limit: int | None = None) -> list[str]:
     """Load labels from ``path`` or the bundled list; skip blanks/comments, dedupe."""
     if path:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        source = Path(path)
+        if source.is_dir():
+            raise IsADirectoryError(f"Wordlist path is a directory, not a file: '{path}'")
+        text = source.read_text(encoding="utf-8", errors="replace")
     else:
         text = resources.files("surfacemap").joinpath("data/subdomains.txt").read_text(encoding="utf-8")
     words: list[str] = []
