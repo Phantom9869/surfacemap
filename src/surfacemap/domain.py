@@ -17,13 +17,19 @@ def _authority(name: str) -> str:
     """Return the host[:port] from a pasted hostname or URL, dropping userinfo."""
     if "://" in name:
         parts = urlsplit(name)
-        if parts.hostname:
-            if parts.port:
-                host = parts.hostname
+        try:
+            hostname = parts.hostname
+            port = parts.port
+        except ValueError:
+            # urlsplit raises when the port is outside 0-65535.
+            return ""
+        if hostname:
+            if port:
+                host = hostname
                 if ":" in host and not host.startswith("["):
                     host = f"[{host}]"
-                return f"{host}:{parts.port}"
-            return parts.hostname
+                return f"{host}:{port}"
+            return hostname
         name = name.split("://", 1)[1]
     # Cut path/query/fragment first so a later @ in a query is ignored.
     for sep in ("/", "?", "#"):

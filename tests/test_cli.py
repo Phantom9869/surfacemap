@@ -27,7 +27,10 @@ def test_version(capsys):
     assert "surfacemap 0.2.0" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("bad", ["not a domain", "localhost", "1.2.3.4", "bad-.com", "a..b.com"])
+@pytest.mark.parametrize(
+    "bad",
+    ["not a domain", "localhost", "1.2.3.4", "bad-.com", "a..b.com", "https://example.com:65536/"],
+)
 def test_invalid_domain_clear_error(bad, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main([bad], run=fake_run)

@@ -56,6 +56,20 @@ def test_validate_root_rejects(bad):
 @pytest.mark.parametrize(
     "raw",
     [
+        "https://example.com:65536/",
+        "http://example.com:99999",
+        "https://[::1]:65536/",
+    ],
+)
+def test_validate_root_rejects_out_of_range_url_port(raw):
+    """A pasted URL with an invalid port must not crash on urlsplit."""
+    with pytest.raises(InvalidDomainError, match="invalid domain"):
+        validate_root(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
         "https://foo.bar:pass@example.com",
         "https://user@example.com/path",
         "user:pass@example.com",
