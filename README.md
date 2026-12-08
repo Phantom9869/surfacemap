@@ -1,4 +1,4 @@
-# surfacemap
+# Surfacemap
 
 [![CI](https://github.com/Phantom9869/surfacemap/actions/workflows/ci.yml/badge.svg)](https://github.com/Phantom9869/surfacemap/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.13-blue)
