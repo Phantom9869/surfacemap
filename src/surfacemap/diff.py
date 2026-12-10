@@ -19,7 +19,64 @@ def load_report(path: str) -> dict:
         raise DiffError(f"invalid JSON in {path}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("hosts"), list):
         raise DiffError(f"{path} is not a surfacemap JSON report")
+    try:
+        data["hosts"] = _validate_hosts(data["hosts"])
+    except DiffError as exc:
+        raise DiffError(f"{path}: {exc}") from exc
     return data
+
+
+_LIST_FIELDS = ("a", "aaaa", "cname", "http")
+
+
+def _validate_hosts(hosts: list) -> list[dict]:
+    """Check every host entry and normalize string-valued list fields.
+
+    A host must be a JSON object with a string ``name``. The list fields
+    ``a``, ``aaaa``, ``cname`` and ``http`` must be lists; a bare string is
+    accepted as a single-item list for ``a``, ``aaaa`` and ``cname``. Without this
+    check a string would be split character by character, and a non-object
+    entry or a list-valued name would crash the diff.
+    """
+    if not isinstance(hosts, list):
+        raise DiffError(f"hosts is {_describe(hosts)}, expected a list")
+    clean: list[dict] = []
+    for i, host in enumerate(hosts):
+        where = f"hosts[{i}]"
+        if not isinstance(host, dict):
+            raise DiffError(f"{where} is {_describe(host)}, expected an object")
+        name = host.get("name")
+        if name is not None and not isinstance(name, str):
+            raise DiffError(f"{where}.name is {_describe(name)}, expected a string")
+        host = dict(host)
+        for field in _LIST_FIELDS:
+            value = host.get(field)
+            if value is None:
+                continue
+            if isinstance(value, str):
+                value = [value] if value else []
+                host[field] = value
+            if not isinstance(value, list):
+                raise DiffError(f"{where}.{field} is {_describe(value)}, expected a list")
+            for j, item in enumerate(value):
+                if field == "http":
+                    ok = isinstance(item, dict)
+                    want = "an object"
+                else:
+                    ok = isinstance(item, str)
+                    want = "a string"
+                if not ok:
+                    raise DiffError(f"{where}.{field}[{j}] is {_describe(item)}, expected {want}")
+        clean.append(host)
+    return clean
+
+
+def _describe(value) -> str:
+    if value is None:
+        return "null"
+    kind = {bool: "a boolean", int: "a number", float: "a number", str: "a string",
+            list: "a list", dict: "an object"}.get(type(value), type(value).__name__)
+    return kind
 
 
 def _live(host: dict) -> bool:
@@ -43,8 +100,8 @@ def _summary(host: dict) -> dict:
 
 def diff_reports(old: dict, new: dict) -> dict:
     """Return a structured diff of two reports keyed by hostname."""
-    old_hosts = {h.get("name"): h for h in old.get("hosts") or [] if h.get("name")}
-    new_hosts = {h.get("name"): h for h in new.get("hosts") or [] if h.get("name")}
+    old_hosts = {h["name"]: h for h in _validate_hosts(old.get("hosts") or []) if h.get("name")}
+    new_hosts = {h["name"]: h for h in _validate_hosts(new.get("hosts") or []) if h.get("name")}
     added_names = sorted(set(new_hosts) - set(old_hosts))
     removed_names = sorted(set(old_hosts) - set(new_hosts))
     changed = []

@@ -155,6 +155,21 @@ def test_diff_subcommand(tmp_path, capsys):
     assert data["action"] == "diff" and data["summary"]["added"] == 1
 
 
+@pytest.mark.parametrize("hosts, message", [
+    (["a.example.com"], "hosts[0] is a string, expected an object"),
+    ([{"name": ["a.example.com"]}], "hosts[0].name is a list, expected a string"),
+])
+def test_diff_malformed_hosts_is_a_clean_error(tmp_path, capsys, hosts, message):
+    old = tmp_path / "old.json"
+    new = tmp_path / "new.json"
+    old.write_text(json.dumps(_mini_report([])))
+    new.write_text(json.dumps(_mini_report(hosts)))
+    assert cli.main(["diff", str(old), str(new)]) == 1
+    err = capsys.readouterr().err
+    assert f"surfacemap: error: {new}: {message}" in err
+    assert "Traceback" not in err
+
+
 def test_diff_missing_file(tmp_path, capsys):
     assert cli.main(["diff", str(tmp_path / "missing.json"), str(tmp_path / "also.json")]) == 1
     assert "cannot read" in capsys.readouterr().err

@@ -77,3 +77,47 @@ def test_load_report_roundtrip(tmp_path):
     payload = _report(hosts=[_host("example.com", a=["1.1.1.1"])])
     p.write_text(json.dumps(payload))
     assert diff.load_report(str(p))["root"] == "example.com"
+
+
+@pytest.mark.parametrize("bad, message", [
+    (["a.example.com"], r"hosts\[0\] is a string, expected an object"),
+    ([None], r"hosts\[0\] is null, expected an object"),
+    ([{"name": ["a.example.com"]}], r"hosts\[0\]\.name is a list, expected a string"),
+    ([{"name": 5}], r"hosts\[0\]\.name is a number, expected a string"),
+    ([{"name": "a.example.com", "a": {"v4": "1.2.3.4"}}], r"hosts\[0\]\.a is an object"),
+    ([{"name": "a.example.com", "aaaa": ["::1", 7]}], r"hosts\[0\]\.aaaa\[1\] is a number"),
+    ([{"name": "a.example.com", "http": "abc"}], r"hosts\[0\]\.http\[0\] is a string, expected an object"),
+    ([{"name": "a.example.com", "http": ["abc"]}], r"hosts\[0\]\.http\[0\] is a string, expected an object"),
+    ({"a.example.com": {}}, r"hosts is an object, expected a list"),
+])
+def test_diff_reports_rejects_malformed_hosts(bad, message):
+    with pytest.raises(diff.DiffError, match=message):
+        diff.diff_reports(_report(), _report(hosts=bad))
+    with pytest.raises(diff.DiffError, match=message):
+        diff.diff_reports(_report(hosts=bad), _report())
+
+
+def test_load_report_names_file_for_malformed_hosts(tmp_path):
+    p = tmp_path / "scan.json"
+    p.write_text(json.dumps({"hosts": ["a.example.com"]}))
+    with pytest.raises(diff.DiffError, match=r"scan\.json: hosts\[0\] is a string"):
+        diff.load_report(str(p))
+
+
+def test_string_address_and_cname_are_single_values_not_characters():
+    new = _report(hosts=[{"name": "a.example.com", "status": "resolved",
+                          "a": "1.2.3.4", "aaaa": "::1", "cname": "x.example.net"}])
+    out = diff.diff_reports(_report(), new)
+    added = out["added"][0]
+    assert added["addresses"] == ["1.2.3.4", "::1"]
+    assert added["cname"] == ["x.example.net"]
+
+    # The same host written with lists must compare equal, not "changed".
+    listed = _report(hosts=[_host("a.example.com", a=["1.2.3.4"], cname=["x.example.net"])
+                            | {"aaaa": ["::1"]}])
+    assert diff.diff_reports(listed, new)["summary"]["changed"] == 0
+
+
+def test_hosts_without_a_name_are_still_skipped():
+    out = diff.diff_reports(_report(), _report(hosts=[{}, {"name": None}]))
+    assert out["summary"]["added"] == 0
