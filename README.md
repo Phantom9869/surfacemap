@@ -154,7 +154,7 @@ Content-Security-Policy and no external requests, so it can be shared or archive
   reports and lists added, removed and changed hosts (DNS status, addresses,
   live HTTP, new or cleared takeover flags).
 - **Reports** (`report.py`): untrusted text (titles, headers) is escaped in HTML
-  and stripped of control characters in the terminal. Files are written atomically.
+  and stripped of control characters in the terminal. CSV cells that start with `=`, `+`, `-` or `@` are prefixed with an apostrophe so spreadsheets do not run them as formulas. Files are written atomically.
 
 ## Development
 

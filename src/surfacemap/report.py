@@ -146,6 +146,21 @@ CSV_COLUMNS = [
 ]
 
 
+_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value):
+    """Prefix cells that a spreadsheet would run as a formula with an apostrophe.
+
+    Page titles, Server headers and similar fields come from the scanned
+    hosts, so a hostile site could put a formula such as =HYPERLINK(...) in
+    them. A leading apostrophe makes Excel and LibreOffice treat it as text.
+    """
+    if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
+        return "'" + value
+    return value
+
+
 def render_csv(report: dict) -> str:
     """One row per host, with the best live HTTP probe when present."""
     buf = io.StringIO()
@@ -157,7 +172,7 @@ def render_csv(report: dict) -> str:
         p = best_probe(h)
         info = (p or {}).get("tls") or {}
         exposed = [f["path"] for f in (h.get("paths") or []) if f.get("interesting")]
-        writer.writerow({
+        writer.writerow({k: _csv_safe(v) for k, v in {
             "root": root,
             "host": h.get("name") or "",
             "dns_status": h.get("status") or "",
@@ -175,7 +190,7 @@ def render_csv(report: dict) -> str:
             "tls_not_after": info.get("not_after") or "",
             "tls_expired": "" if not info else str(bool(info.get("expired"))).lower(),
             "exposed_paths": " ".join(exposed),
-        })
+        }.items()})
     return buf.getvalue()
 
 

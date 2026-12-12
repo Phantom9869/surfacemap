@@ -1,4 +1,5 @@
 import json
+from io import StringIO
 
 import pytest
 
@@ -138,3 +139,33 @@ def test_csv_escapes_commas_and_quotes():
     from io import StringIO
     row = next(csv.DictReader(StringIO(text)))
     assert row["title"] == 'Hello, "world"'
+
+
+@pytest.mark.parametrize("title", ["=HYPERLINK(\"http://evil.example\",\"x\")", "+1+1", "-2+3", "@SUM(A1)"])
+def test_csv_neutralizes_spreadsheet_formulas(title):
+    import csv
+    from surfacemap.probe import ProbeResult
+    from surfacemap.resolve import HostRecord
+
+    recs = [HostRecord(name="a.example.com", a=["10.0.0.1"], status="resolved")]
+    probes = {"a.example.com": [ProbeResult(
+        url="https://a.example.com/", status=200, title=title, server="=cmd|'/c calc'!A0")]}
+    text = report.render_csv(report.build_report("example.com", recs, probes))
+    row = list(csv.DictReader(StringIO(text)))[0]
+    assert row["title"] == "'" + title
+    assert row["server"] == "'=cmd|'/c calc'!A0"
+    assert row["host"] == "a.example.com"
+
+
+def test_csv_leaves_ordinary_text_alone():
+    import csv
+    from surfacemap.probe import ProbeResult
+    from surfacemap.resolve import HostRecord
+
+    recs = [HostRecord(name="a.example.com", a=["10.0.0.1"], status="resolved")]
+    probes = {"a.example.com": [ProbeResult(
+        url="https://a.example.com/", status=200, title="Welcome - Example", server="nginx")]}
+    row = list(csv.DictReader(StringIO(report.render_csv(
+        report.build_report("example.com", recs, probes)))))[0]
+    assert row["title"] == "Welcome - Example"
+    assert row["server"] == "nginx"
