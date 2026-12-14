@@ -18,6 +18,11 @@ SECURITY_HEADERS = (
 _MAX_AGE_RE = re.compile(r"max-age\s*=\s*(\d+)", re.IGNORECASE)
 
 
+def _xfo_protects(value: str) -> bool:
+    """True when X-Frame-Options is DENY or SAMEORIGIN (case-insensitive)."""
+    return value.strip().lower() in ("deny", "sameorigin")
+
+
 def collect(headers) -> dict[str, str | None]:
     """Return the security headers present on a response, keyed in lowercase."""
     lower = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
@@ -47,8 +52,14 @@ def audit(headers, *, scheme: str = "https") -> tuple[dict[str, str | None], lis
     if not found["content-security-policy"]:
         issues.append("missing CSP")
     csp = (found["content-security-policy"] or "").lower()
-    if not found["x-frame-options"] and "frame-ancestors" not in csp:
-        issues.append("missing X-Frame-Options")
+    xfo = found["x-frame-options"]
+    if "frame-ancestors" not in csp:
+        if not xfo:
+            issues.append("missing X-Frame-Options")
+        elif not _xfo_protects(xfo):
+            # Browsers ignore ALLOW-FROM and any value they do not recognise,
+            # so the page can still be framed.
+            issues.append("X-Frame-Options is not DENY or SAMEORIGIN")
     xcto = found["x-content-type-options"]
     if not xcto or "nosniff" not in xcto.lower():
         issues.append("missing X-Content-Type-Options")

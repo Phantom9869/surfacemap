@@ -61,3 +61,37 @@ def test_hsts_without_max_age_and_tiny_max_age():
 def test_xcto_must_be_nosniff():
     _, issues = audit({"X-Content-Type-Options": "safe"}, scheme="http")
     assert "missing X-Content-Type-Options" in issues
+
+
+_BASE = {
+    "Content-Security-Policy": "default-src 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+
+
+def test_xfo_deny_and_sameorigin_are_accepted_case_insensitively():
+    for value in ("DENY", "sameorigin", " SameOrigin "):
+        _, issues = audit({**_BASE, "X-Frame-Options": value}, scheme="http")
+        assert issues == [], value
+
+
+def test_xfo_allow_from_and_unknown_values_do_not_count():
+    for value in ("ALLOW-FROM https://example.com", "ALLOWALL", "deny, deny"):
+        _, issues = audit({**_BASE, "X-Frame-Options": value}, scheme="http")
+        assert issues == ["X-Frame-Options is not DENY or SAMEORIGIN"], value
+
+
+def test_csp_frame_ancestors_covers_an_ignored_xfo_value():
+    headers = {
+        **_BASE,
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+        "X-Frame-Options": "ALLOW-FROM https://example.com",
+    }
+    _, issues = audit(headers, scheme="http")
+    assert issues == []
+
+
+def test_missing_xfo_is_still_reported_as_missing():
+    _, issues = audit(_BASE, scheme="http")
+    assert issues == ["missing X-Frame-Options"]

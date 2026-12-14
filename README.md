@@ -139,7 +139,8 @@ Content-Security-Policy and no external requests, so it can be shared or archive
   certificate is read (`tls.py`) for subject, issuer, SAN and expiry; expired
   or soon-to-expire (under 30 days) certificates are flagged. Each live response
   is also audited (`headers.py`) for HSTS (HTTPS only), CSP, X-Frame-Options or
-  CSP `frame-ancestors`, `X-Content-Type-Options: nosniff` and Referrer-Policy.
+  CSP `frame-ancestors`, `X-Content-Type-Options: nosniff` and Referrer-Policy. An `X-Frame-Options` value other than `DENY` or
+  `SAMEORIGIN` (such as the obsolete `ALLOW-FROM`) is reported, because browsers ignore it.
 - **Exposed paths** (`paths.py`): with `--paths`, one GET each (no redirects) for
   `/.git/HEAD`, `/.env`, `/robots.txt`, `/.well-known/security.txt` and
   `/security.txt`. Only likely exposures (a real Git HEAD, a dotenv-like `.env`)
